@@ -10,11 +10,12 @@ import LoginPage from './pages/LoginPage';
 import OverviewPage from './pages/OverviewPage';
 import StudentPortalPage from './pages/StudentPortalPage';
 import StudentsPage from './pages/StudentsPage';
+import UsersPage from './pages/UsersPage';
 
 const PAGE_META = {
   overview: {
     title: 'Institute Overview',
-    subtitle: 'Analytics, monthly LKR revenue, and session attendance snapshot',
+    subtitle: 'Analytics, LKR revenue split, and session attendance snapshot',
   },
   attendance: {
     title: 'QR Attendance & Absentee Alerts',
@@ -22,15 +23,19 @@ const PAGE_META = {
   },
   classes: {
     title: 'Classes & Enrollments',
-    subtitle: 'Manage A/L schedules, LKR monthly fees, halls, and student rosters',
+    subtitle: 'Manage A/L schedules, LKR monthly fees, commission split, and rosters',
   },
   students: {
     title: 'Student Directory',
-    subtitle: 'A/L student profiles, QR ID cards, and parent WhatsApp contacts',
+    subtitle: 'Global student search, QR ID cards, and class enrollment manager',
   },
   fees: {
     title: 'Monthly LKR Fee Tracking',
-    subtitle: 'Mark monthly Paid/Unpaid status and issue receipt numbers',
+    subtitle: 'Mark monthly Paid/Unpaid status and print official LKR receipts',
+  },
+  users: {
+    title: 'Teachers & Staff Accounts',
+    subtitle: 'Create, edit, and activate or deactivate Teacher and Card Marker accounts',
   },
   lms: {
     title: 'LMS Tutes & Recordings',
@@ -108,9 +113,14 @@ function DashboardShell() {
       {currentTab === 'classes' ? <ClassesPage /> : null}
       {currentTab === 'students' ? <StudentsPage /> : null}
       {currentTab === 'fees' ? <FeesPage /> : null}
-      {currentTab === 'lms' ? <LmsPage /> : null}
-      {currentTab === 'portal' ? <StudentPortalPage section="portal" /> : null}
-      {currentTab === 'student-lms' ? <StudentPortalPage section="student-lms" /> : null}
+      {currentTab === 'users' && user.role === 'admin' ? <UsersPage /> : null}
+      {currentTab === 'lms' && user.role === 'teacher' ? <LmsPage /> : null}
+      {currentTab === 'portal' && user.role === 'student' ? (
+        <StudentPortalPage section="portal" />
+      ) : null}
+      {currentTab === 'student-lms' && user.role === 'student' ? (
+        <StudentPortalPage section="student-lms" />
+      ) : null}
     </Layout>
   );
 }

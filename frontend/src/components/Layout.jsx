@@ -8,6 +8,7 @@ import {
   Menu,
   Moon,
   QrCode,
+  ShieldCheck,
   Sun,
   Users,
   Video,
@@ -24,7 +25,17 @@ const ROLE_LABELS = {
 };
 
 export function getNavItemsForRole(role) {
-  if (role === 'admin' || role === 'teacher') {
+  if (role === 'admin') {
+    return [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { id: 'attendance', label: 'Attendance & QR', icon: QrCode },
+      { id: 'classes', label: 'Classes', icon: BookOpen },
+      { id: 'students', label: 'Students', icon: Users },
+      { id: 'fees', label: 'Fees (LKR)', icon: CreditCard },
+      { id: 'users', label: 'Teachers & Staff', icon: ShieldCheck },
+    ];
+  }
+  if (role === 'teacher') {
     return [
       { id: 'overview', label: 'Overview', icon: LayoutDashboard },
       { id: 'attendance', label: 'Attendance & QR', icon: QrCode },
@@ -70,7 +81,7 @@ export default function Layout({ activeTab, onSelectTab, pageTitle, pageSubtitle
             TuitionPulse
           </p>
           <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            A/L Institute Ops & LMS
+            A/L Institute Ops &amp; LMS
           </p>
         </div>
       </div>
@@ -127,13 +138,13 @@ export default function Layout({ activeTab, onSelectTab, pageTitle, pageSubtitle
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 lg:block">
+      <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900 lg:block">
         <SidebarContent />
       </aside>
 
       {/* Mobile drawer */}
       {mobileOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="no-print fixed inset-0 z-50 flex lg:hidden">
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
@@ -154,7 +165,7 @@ export default function Layout({ activeTab, onSelectTab, pageTitle, pageSubtitle
 
       {/* Main content area */}
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/85">
+        <header className="no-print sticky top-0 z-20 border-b border-slate-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/85">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
             <div className="flex min-w-0 items-center gap-3">
               <button

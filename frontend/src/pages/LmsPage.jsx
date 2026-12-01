@@ -51,7 +51,7 @@ export default function LmsPage() {
 
       const [matRes, clsRes] = await Promise.all([
         api.get('/materials', { params }),
-        api.get('/classes'),
+        api.get('/classes', { params: { mine: 'true' } }),
       ]);
       const clsList = clsRes.data?.classes || [];
       setMaterials(matRes.data?.materials || []);

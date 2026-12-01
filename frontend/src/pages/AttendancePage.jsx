@@ -8,11 +8,14 @@ import {
   Mail,
   MessageCircle,
   QrCode,
+  RotateCcw,
   UserCheck,
+  X,
 } from 'lucide-react';
 import api from '../api/client';
 import QrScannerModal from '../components/QrScannerModal';
 import StatusBadge from '../components/StatusBadge';
+import { useAuth } from '../context/AuthContext';
 import {
   formatDate,
   formatDateTime,
@@ -22,6 +25,9 @@ import {
 } from '../utils/formatters';
 
 export default function AttendancePage({ initialSessionId = null }) {
+  const { user } = useAuth();
+  const isTeacher = user?.role === 'teacher';
+
   const [classes, setClasses] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState(
@@ -29,6 +35,7 @@ export default function AttendancePage({ initialSessionId = null }) {
   );
   const [sessionDetail, setSessionDetail] = useState(null);
   const [roster, setRoster] = useState([]);
+  const [recordMap, setRecordMap] = useState({});
   const [billingMonth, setBillingMonth] = useState('');
 
   // New / Get Session form
@@ -37,35 +44,43 @@ export default function AttendancePage({ initialSessionId = null }) {
   const [newTopic, setNewTopic] = useState('');
   const [creatingSession, setCreatingSession] = useState(false);
 
-  // Scanner & Alerts state
+  // Scanner, Alerts & Undo confirmation state
   const [scannerOpen, setScannerOpen] = useState(false);
   const [alertResult, setAlertResult] = useState(null);
   const [sendingAlerts, setSendingAlerts] = useState(false);
   const [manualFeedback, setManualFeedback] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(null);
+  const [removingRecord, setRemovingRecord] = useState(false);
   const [loadingRoster, setLoadingRoster] = useState(false);
   const [error, setError] = useState('');
 
   const loadBase = useCallback(async () => {
     try {
       const [clsRes, sessRes] = await Promise.all([
-        api.get('/classes'),
+        api.get('/classes', isTeacher ? { params: { mine: 'true' } } : undefined),
         api.get('/sessions'),
       ]);
       const clsList = clsRes.data?.classes || [];
-      const sessList = sessRes.data?.sessions || [];
+      const ownedClassIds = new Set(clsList.map((c) => Number(c.id)));
+      const rawSessions = sessRes.data?.sessions || [];
+      const sessList = isTeacher
+        ? rawSessions.filter((s) => ownedClassIds.has(Number(s.class_id)))
+        : rawSessions;
       setClasses(clsList);
       setSessions(sessList);
 
       setNewClassId((prev) => prev || (clsList[0] ? String(clsList[0].id) : ''));
       setSelectedSessionId((prev) => {
-        if (initialSessionId) return String(initialSessionId);
+        if (initialSessionId && sessList.some((s) => String(s.id) === String(initialSessionId))) {
+          return String(initialSessionId);
+        }
         if (prev && sessList.some((s) => String(s.id) === String(prev))) return prev;
         return sessList[0] ? String(sessList[0].id) : '';
       });
     } catch (err) {
       setError(getApiErrorMessage(err, 'Failed to load sessions and classes.'));
     }
-  }, [initialSessionId]);
+  }, [initialSessionId, isTeacher]);
 
   useEffect(() => {
     loadBase();
@@ -75,14 +90,20 @@ export default function AttendancePage({ initialSessionId = null }) {
     if (!sessId) {
       setSessionDetail(null);
       setRoster([]);
+      setRecordMap({});
       return;
     }
     setLoadingRoster(true);
     setError('');
     try {
       const res = await api.get(`/sessions/${sessId}/attendance`);
+      const recMap = {};
+      (res.data?.records || []).forEach((r) => {
+        recMap[r.student_id] = r.id;
+      });
       setSessionDetail(res.data?.session || null);
       setRoster(res.data?.roster || []);
+      setRecordMap(recMap);
       setBillingMonth(res.data?.billing_month || '');
     } catch (err) {
       setError(getApiErrorMessage(err, 'Failed to load session attendance roster.'));
@@ -134,11 +155,33 @@ export default function AttendancePage({ initialSessionId = null }) {
         method: 'manual',
         status: 'present',
       });
-      setManualFeedback(res.data);
+      setManualFeedback({ ...res.data, type: 'marked' });
       playScanBeep(res.data?.fee_warning ? 'warning' : 'success');
       await loadSessionRoster(sessionDetail.id);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Could not mark student present.'));
+    }
+  };
+
+  const handleConfirmRemoveAttendance = async () => {
+    if (!confirmRemove?.recordId || !sessionDetail?.id) return;
+    setRemovingRecord(true);
+    setError('');
+    try {
+      await api.delete(`/attendance/${confirmRemove.recordId}`);
+      setManualFeedback({
+        type: 'removed',
+        student: {
+          full_name: confirmRemove.fullName,
+          student_code: confirmRemove.studentCode,
+        },
+      });
+      setConfirmRemove(null);
+      await loadSessionRoster(sessionDetail.id);
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Failed to remove attendance mark.'));
+    } finally {
+      setRemovingRecord(false);
     }
   };
 
@@ -283,27 +326,41 @@ export default function AttendancePage({ initialSessionId = null }) {
         </div>
       ) : null}
 
-      {/* Manual Mark Feedback Banner */}
+      {/* Manual Mark / Undo Feedback Banner */}
       {manualFeedback ? (
         <div
           className={`flex items-center justify-between gap-3 rounded-2xl border-2 px-5 py-3.5 ${
-            manualFeedback.fee_warning
-              ? 'border-rose-500 bg-rose-50 text-rose-900 dark:border-rose-500/80 dark:bg-rose-950/50 dark:text-rose-100'
-              : 'border-emerald-500 bg-emerald-50 text-emerald-900 dark:border-emerald-500/80 dark:bg-emerald-950/40 dark:text-emerald-100'
+            manualFeedback.type === 'removed'
+              ? 'border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100'
+              : manualFeedback.fee_warning
+                ? 'border-rose-500 bg-rose-50 text-rose-900 dark:border-rose-500/80 dark:bg-rose-950/50 dark:text-rose-100'
+                : 'border-emerald-500 bg-emerald-50 text-emerald-900 dark:border-emerald-500/80 dark:bg-emerald-950/40 dark:text-emerald-100'
           }`}
         >
           <div className="flex items-center gap-3">
-            {manualFeedback.fee_warning ? (
+            {manualFeedback.type === 'removed' ? (
+              <RotateCcw className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
+            ) : manualFeedback.fee_warning ? (
               <AlertTriangle className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400" />
             ) : (
               <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
             )}
             <p className="text-sm font-medium">
-              <span className="font-bold">{manualFeedback.student?.full_name}</span> (
-              {manualFeedback.student?.student_code}) marked present.{' '}
-              {manualFeedback.fee_warning
-                ? `WARNING: ${manualFeedback.billing_month} fee is UNPAID!`
-                : `${manualFeedback.billing_month} fee is PAID.`}
+              {manualFeedback.type === 'removed' ? (
+                <>
+                  Attendance mark removed for{' '}
+                  <span className="font-bold">{manualFeedback.student?.full_name}</span> (
+                  {manualFeedback.student?.student_code}). Status reverted to unmarked.
+                </>
+              ) : (
+                <>
+                  <span className="font-bold">{manualFeedback.student?.full_name}</span> (
+                  {manualFeedback.student?.student_code}) marked present.{' '}
+                  {manualFeedback.fee_warning
+                    ? `WARNING: ${manualFeedback.billing_month} fee is UNPAID!`
+                    : `${manualFeedback.billing_month} fee is PAID.`}
+                </>
+              )}
             </p>
           </div>
           <button
@@ -423,52 +480,125 @@ export default function AttendancePage({ initialSessionId = null }) {
                     </td>
                   </tr>
                 ) : (
-                  roster.map((row) => (
-                    <tr
-                      key={row.student_id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
-                    >
-                      <td className="px-5 py-3">
-                        <p className="font-semibold text-slate-900 dark:text-white">
-                          {row.full_name}
-                        </p>
-                        <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                          {row.student_code}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs text-indigo-600 dark:text-indigo-400">
-                        {row.qr_token}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={row.status} />
-                      </td>
-                      <td className="px-4 py-3">
-                        {row.method ? <StatusBadge status={row.method} /> : '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={row.fee_status} />
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        {row.status === 'unmarked' ? (
-                          <button
-                            type="button"
-                            onClick={() => handleManualMarkPresent(row)}
-                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                          >
-                            <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
-                            Mark Present
-                          </button>
-                        ) : (
-                          <span className="text-xs text-slate-400">
-                            {row.marked_at ? formatDateTime(row.marked_at) : 'Checked in'}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
+                  roster.map((row) => {
+                    const resolvedRecordId = row.record_id || recordMap[row.student_id];
+                    const isMarked = row.status === 'present' || row.status === 'late';
+                    return (
+                      <tr
+                        key={row.student_id}
+                        className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                      >
+                        <td className="px-5 py-3">
+                          <p className="font-semibold text-slate-900 dark:text-white">
+                            {row.full_name}
+                          </p>
+                          <p className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                            {row.student_code}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-indigo-600 dark:text-indigo-400">
+                          {row.qr_token}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={row.status} />
+                        </td>
+                        <td className="px-4 py-3">
+                          {row.method ? <StatusBadge status={row.method} /> : '—'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={row.fee_status} />
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          {row.status === 'unmarked' ? (
+                            <button
+                              type="button"
+                              onClick={() => handleManualMarkPresent(row)}
+                              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                            >
+                              <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                              Mark Present
+                            </button>
+                          ) : (
+                            <div className="inline-flex items-center gap-2">
+                              <span className="hidden text-xs text-slate-400 sm:inline">
+                                {row.marked_at ? formatDateTime(row.marked_at) : 'Checked in'}
+                              </span>
+                              {isMarked && resolvedRecordId ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmRemove({
+                                      recordId: resolvedRecordId,
+                                      fullName: row.full_name,
+                                      studentCode: row.student_code,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  Remove
+                                </button>
+                              ) : null}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Remove / Undo Attendance Confirmation Modal */}
+      {confirmRemove ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Undo Attendance Mark
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmRemove(null)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 dark:text-slate-400"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5">
+              <p className="text-sm text-slate-700 dark:text-slate-200">
+                Remove attendance mark for{' '}
+                <span className="font-bold">{confirmRemove.fullName}</span> (
+                <span className="font-mono text-xs">{confirmRemove.studentCode}</span>)?
+              </p>
+              <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                The student will revert to unmarked in this session and present/absent counts will
+                update immediately.
+              </p>
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmRemove(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={removingRecord}
+                  onClick={handleConfirmRemoveAttendance}
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                >
+                  {removingRecord ? 'Removing...' : 'Yes, Remove Mark'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       ) : null}

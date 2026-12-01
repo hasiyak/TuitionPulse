@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, CreditCard, Plus, Receipt, XCircle } from 'lucide-react';
+import { CheckCircle2, CreditCard, Plus, Printer, Receipt, XCircle } from 'lucide-react';
 import api from '../api/client';
+import ReceiptModal from '../components/ReceiptModal';
 import StatusBadge from '../components/StatusBadge';
 import {
   formatDateTime,
@@ -19,6 +20,7 @@ export default function FeesPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState(null);
+  const [activeReceipt, setActiveReceipt] = useState(null);
   const [error, setError] = useState('');
 
   // Quick mark modal for any student/class/month
@@ -245,28 +247,40 @@ export default function FeesPage() {
                       )}
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <button
-                        type="button"
-                        disabled={updatingId === fee.id}
-                        onClick={() => handleToggleStatus(fee)}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
-                          fee.status === 'paid'
-                            ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300'
-                            : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                        }`}
-                      >
-                        {fee.status === 'paid' ? (
-                          <>
-                            <XCircle className="h-3.5 w-3.5" />
-                            Mark Unpaid
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Mark Paid
-                          </>
-                        )}
-                      </button>
+                      <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                        {fee.status === 'paid' && fee.receipt_no ? (
+                          <button
+                            type="button"
+                            onClick={() => setActiveReceipt(fee)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                          >
+                            <Printer className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                            Print / Save Receipt
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          disabled={updatingId === fee.id}
+                          onClick={() => handleToggleStatus(fee)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                            fee.status === 'paid'
+                              ? 'border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-300'
+                              : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          }`}
+                        >
+                          {fee.status === 'paid' ? (
+                            <>
+                              <XCircle className="h-3.5 w-3.5" />
+                              Mark Unpaid
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Mark Paid
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -381,6 +395,8 @@ export default function FeesPage() {
           </div>
         </div>
       ) : null}
+
+      <ReceiptModal receipt={activeReceipt} onClose={() => setActiveReceipt(null)} />
     </div>
   );
 }

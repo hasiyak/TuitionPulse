@@ -9,9 +9,11 @@ import {
   ExternalLink,
   FileText,
   GraduationCap,
+  Printer,
   Video,
 } from 'lucide-react';
 import api, { downloadProtectedMaterial } from '../api/client';
+import ReceiptModal from '../components/ReceiptModal';
 import StatusBadge from '../components/StatusBadge';
 import {
   formatDate,
@@ -27,6 +29,7 @@ export default function StudentPortalPage({ section = 'portal' }) {
   const [monthFilter, setMonthFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [downloadingId, setDownloadingId] = useState(null);
+  const [activeReceipt, setActiveReceipt] = useState(null);
   const [error, setError] = useState('');
 
   const qrWrapRef = useRef(null);
@@ -335,8 +338,19 @@ export default function StudentPortalPage({ section = 'portal' }) {
                         <td className="px-4 py-3">
                           <StatusBadge status={fee.status} />
                         </td>
-                        <td className="px-5 py-3 text-right font-mono text-xs text-slate-500 dark:text-slate-400">
-                          {fee.receipt_no || '—'}
+                        <td className="px-5 py-3 text-right">
+                          {fee.status === 'paid' && fee.receipt_no ? (
+                            <button
+                              type="button"
+                              onClick={() => setActiveReceipt(fee)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-mono text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-slate-700 dark:text-indigo-400 dark:hover:bg-indigo-950/50"
+                            >
+                              <Printer className="h-3 w-3" />
+                              {fee.receipt_no}
+                            </button>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -434,6 +448,12 @@ export default function StudentPortalPage({ section = 'portal' }) {
           </div>
         </div>
       </div>
+
+      <ReceiptModal
+        receipt={activeReceipt}
+        studentInfo={student}
+        onClose={() => setActiveReceipt(null)}
+      />
     </div>
   );
 }
