@@ -39,7 +39,7 @@ def login():
 
 
 @auth_bp.post("/register")
-@roles_required("admin", "teacher")
+@roles_required("admin")
 def register():
     data = request.get_json(silent=True) or {}
     full_name = (data.get("full_name") or "").strip()

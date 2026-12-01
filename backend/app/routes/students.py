@@ -42,6 +42,8 @@ def list_students():
                 User.email.ilike(like_pattern),
                 Student.student_code.ilike(like_pattern),
                 Student.school.ilike(like_pattern),
+                Student.parent_phone.ilike(like_pattern),
+                Student.parent_name.ilike(like_pattern),
             )
         )
 

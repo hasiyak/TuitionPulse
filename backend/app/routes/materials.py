@@ -38,6 +38,13 @@ def list_materials():
         if not enrolled_ids:
             return jsonify({"materials": []}), 200
         query = query.filter(LearningMaterial.class_id.in_(enrolled_ids))
+    elif user.role == "teacher":
+        taught_ids = [c.id for c in TuitionClass.query.filter_by(teacher_id=user.id).all()]
+        if class_id and class_id not in taught_ids:
+            return jsonify({"error": "Forbidden: you do not teach this class"}), 403
+        if not taught_ids:
+            return jsonify({"materials": []}), 200
+        query = query.filter(LearningMaterial.class_id.in_(taught_ids))
 
     if class_id:
         query = query.filter_by(class_id=class_id)
@@ -49,7 +56,7 @@ def list_materials():
 
 
 @materials_bp.post("/tute")
-@roles_required("admin", "teacher")
+@roles_required("teacher")
 def upload_tute():
     user = get_current_user()
     class_id = request.form.get("class_id", type=int)
@@ -65,6 +72,8 @@ def upload_tute():
     cls = db.session.get(TuitionClass, class_id)
     if not cls:
         return jsonify({"error": "Class not found"}), 404
+    if cls.teacher_id != user.id:
+        return jsonify({"error": "Forbidden: only the assigned class teacher can upload tutes"}), 403
 
     original_name = uploaded_file.filename or ""
     if not is_pdf_filename(original_name):
@@ -98,7 +107,7 @@ def upload_tute():
 
 
 @materials_bp.post("/recording")
-@roles_required("admin", "teacher")
+@roles_required("teacher")
 def add_recording():
     user = get_current_user()
     data = request.get_json(silent=True) or {}
@@ -117,6 +126,8 @@ def add_recording():
     cls = db.session.get(TuitionClass, class_id)
     if not cls:
         return jsonify({"error": "Class not found"}), 404
+    if cls.teacher_id != user.id:
+        return jsonify({"error": "Forbidden: only the assigned class teacher can add recordings"}), 403
 
     material = LearningMaterial(
         class_id=cls.id,

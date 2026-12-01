@@ -6,6 +6,7 @@ from app.routes.fees import fees_bp
 from app.routes.health import health_bp
 from app.routes.materials import materials_bp
 from app.routes.students import students_bp
+from app.routes.users import users_bp
 
 
 def register_blueprints(app):
@@ -19,5 +20,6 @@ def register_blueprints(app):
         attendance_bp,
         fees_bp,
         materials_bp,
+        users_bp,
     ):
         app.register_blueprint(bp, url_prefix=f"{prefix}{bp.url_prefix or ''}")

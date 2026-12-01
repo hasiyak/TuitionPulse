@@ -31,10 +31,12 @@ class FeePayment(db.Model):
             "student_name": self.student.user.full_name if self.student and self.student.user else None,
             "class_id": self.class_id,
             "class_title": self.tuition_class.title if self.tuition_class else None,
+            "class_subject": self.tuition_class.subject if self.tuition_class else None,
             "billing_month": self.billing_month,
             "amount_lkr": float(self.amount_lkr),
             "status": self.status,
             "paid_at": self.paid_at.isoformat() if self.paid_at else None,
             "marked_by": self.marked_by,
+            "marked_by_name": self.marker.full_name if self.marker else None,
             "receipt_no": self.receipt_no,
         }

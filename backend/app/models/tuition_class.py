@@ -15,6 +15,7 @@ class TuitionClass(db.Model):
     schedule_day = db.Column(db.String(30), nullable=False)
     schedule_time = db.Column(db.String(50), nullable=False)
     hall_name = db.Column(db.String(80), nullable=False)
+    institute_commission_pct = db.Column(db.Numeric(5, 2), nullable=False, default=20.00)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
 
     teacher = db.relationship("User", back_populates="classes_taught")
@@ -38,6 +39,9 @@ class TuitionClass(db.Model):
             "schedule_day": self.schedule_day,
             "schedule_time": self.schedule_time,
             "hall_name": self.hall_name,
+            "institute_commission_pct": float(
+                self.institute_commission_pct if self.institute_commission_pct is not None else 20.0
+            ),
             "is_active": self.is_active,
             "enrolled_count": active_enrollments,
         }

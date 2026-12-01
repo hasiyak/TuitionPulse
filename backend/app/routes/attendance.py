@@ -111,6 +111,7 @@ def get_session_attendance(session_id: int):
                 "qr_token": s.qr_token,
                 "full_name": s.user.full_name if s.user else None,
                 "parent_phone": s.parent_phone,
+                "record_id": rec.id if rec else None,
                 "status": rec.status if rec else "unmarked",
                 "method": rec.method if rec else None,
                 "marked_at": rec.marked_at.isoformat() if rec and rec.marked_at else None,
@@ -194,6 +195,34 @@ def scan_attendance():
             "fee_status": fee_status,
             "fee_warning": fee_warning,
             "already_marked": already_marked,
+        }
+    ), 200
+
+
+@attendance_bp.delete("/attendance/<int:record_id>")
+@roles_required("admin", "teacher", "staff")
+def delete_attendance_record(record_id: int):
+    user = get_current_user()
+    record = db.session.get(AttendanceRecord, record_id)
+    if not record:
+        return jsonify({"error": "Attendance record not found"}), 404
+
+    if user.role == "teacher":
+        tuition_class = record.session.tuition_class if record.session else None
+        if not tuition_class or tuition_class.teacher_id != user.id:
+            return jsonify({"error": "Forbidden: you can only modify attendance for your own classes"}), 403
+
+    session_id = record.session_id
+    student_id = record.student_id
+    db.session.delete(record)
+    db.session.commit()
+
+    return jsonify(
+        {
+            "deleted": True,
+            "record_id": record_id,
+            "session_id": session_id,
+            "student_id": student_id,
         }
     ), 200
 

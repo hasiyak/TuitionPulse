@@ -11,6 +11,40 @@ from app.utils.auth import get_current_user, roles_required
 classes_bp = Blueprint("classes", __name__, url_prefix="/classes")
 
 
+def _parse_commission_pct(raw_val, default: float = 20.0) -> tuple[float | None, str | None]:
+    if raw_val is None or raw_val == "":
+        return default, None
+    try:
+        pct = float(raw_val)
+    except (TypeError, ValueError):
+        return None, "institute_commission_pct must be a number between 0 and 100"
+    if pct < 0 or pct > 100:
+        return None, "institute_commission_pct must be between 0 and 100"
+    return round(pct, 2), None
+
+
+def _unenroll_student(class_id: int, student_id: int):
+    cls = db.session.get(TuitionClass, class_id)
+    if not cls:
+        return jsonify({"error": "Class not found"}), 404
+
+    enrollment = Enrollment.query.filter_by(
+        student_id=student_id, class_id=cls.id, is_active=True
+    ).first()
+    if not enrollment:
+        return jsonify({"error": "Active enrollment not found"}), 404
+
+    enrollment.is_active = False
+    db.session.commit()
+    return jsonify(
+        {
+            "unenrolled": True,
+            "class_id": cls.id,
+            "student_id": student_id,
+        }
+    ), 200
+
+
 @classes_bp.get("")
 @jwt_required()
 def list_classes():
@@ -19,9 +53,13 @@ def list_classes():
         return jsonify({"error": "Authentication required"}), 401
 
     include_inactive = request.args.get("include_inactive", "false").lower() == "true"
+    mine_only = request.args.get("mine", "false").lower() == "true"
+
     query = TuitionClass.query
     if not include_inactive:
         query = query.filter_by(is_active=True)
+    if user.role == "teacher" and mine_only:
+        query = query.filter_by(teacher_id=user.id)
 
     classes = query.order_by(TuitionClass.id.asc()).all()
     return jsonify({"classes": [c.to_dict() for c in classes]}), 200
@@ -52,9 +90,13 @@ def create_class():
     except (TypeError, ValueError):
         return jsonify({"error": "monthly_fee_lkr must be a non-negative number"}), 400
 
+    commission_pct, pct_error = _parse_commission_pct(data.get("institute_commission_pct"), default=20.0)
+    if pct_error:
+        return jsonify({"error": pct_error}), 400
+
     teacher = db.session.get(User, teacher_id)
-    if not teacher or teacher.role not in ("teacher", "admin"):
-        return jsonify({"error": "Invalid teacher_id"}), 400
+    if not teacher or not teacher.is_active or teacher.role not in ("teacher", "admin"):
+        return jsonify({"error": "Invalid or inactive teacher_id"}), 400
 
     cls = TuitionClass(
         title=title,
@@ -65,6 +107,7 @@ def create_class():
         schedule_day=schedule_day,
         schedule_time=schedule_time,
         hall_name=hall_name,
+        institute_commission_pct=commission_pct,
         is_active=bool(data.get("is_active", True)),
     )
     db.session.add(cls)
@@ -93,10 +136,16 @@ def update_class(class_id: int):
         except (TypeError, ValueError):
             return jsonify({"error": "monthly_fee_lkr must be a non-negative number"}), 400
 
+    if "institute_commission_pct" in data and data["institute_commission_pct"] is not None:
+        commission_pct, pct_error = _parse_commission_pct(data["institute_commission_pct"])
+        if pct_error:
+            return jsonify({"error": pct_error}), 400
+        cls.institute_commission_pct = commission_pct
+
     if "teacher_id" in data and data["teacher_id"] is not None:
         teacher = db.session.get(User, data["teacher_id"])
-        if not teacher or teacher.role not in ("teacher", "admin"):
-            return jsonify({"error": "Invalid teacher_id"}), 400
+        if not teacher or not teacher.is_active or teacher.role not in ("teacher", "admin"):
+            return jsonify({"error": "Invalid or inactive teacher_id"}), 400
         cls.teacher_id = teacher.id
 
     if "is_active" in data:
@@ -174,3 +223,23 @@ def enroll_student(class_id: int):
             "enrollments": [e.to_dict() for e in enrollments_out],
         }
     ), 201
+
+
+@classes_bp.delete("/<int:class_id>/enroll/<int:student_id>")
+@roles_required("admin", "teacher", "staff")
+def delete_enrollment(class_id: int, student_id: int):
+    return _unenroll_student(class_id, student_id)
+
+
+@classes_bp.post("/<int:class_id>/unenroll")
+@roles_required("admin", "teacher", "staff")
+def unenroll_student(class_id: int):
+    data = request.get_json(silent=True) or {}
+    student_id = data.get("student_id")
+    if not student_id:
+        return jsonify({"error": "student_id is required"}), 400
+    try:
+        student_id_int = int(student_id)
+    except (TypeError, ValueError):
+        return jsonify({"error": "student_id must be an integer"}), 400
+    return _unenroll_student(class_id, student_id_int)

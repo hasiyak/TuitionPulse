@@ -2,11 +2,25 @@ import os
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify
+from sqlalchemy import inspect, text
 
 from app.config import Config
 from app.extensions import cors, db, jwt
 from app.routes import register_blueprints
 from app.seed import seed_database
+
+
+def _run_safe_migrations() -> None:
+    inspector = inspect(db.engine)
+    if inspector.has_table("classes"):
+        columns = {col["name"] for col in inspector.get_columns("classes")}
+        if "institute_commission_pct" not in columns:
+            db.session.execute(
+                text(
+                    "ALTER TABLE classes ADD COLUMN institute_commission_pct NUMERIC(5, 2) NOT NULL DEFAULT 20.00"
+                )
+            )
+            db.session.commit()
 
 
 def create_app(config_class=Config) -> Flask:
@@ -43,6 +57,7 @@ def create_app(config_class=Config) -> Flask:
     @app.cli.command("seed")
     def seed_command():
         db.create_all()
+        _run_safe_migrations()
         if seed_database():
             print("TuitionPulse database seeded successfully.")
         else:
@@ -50,6 +65,7 @@ def create_app(config_class=Config) -> Flask:
 
     with app.app_context():
         db.create_all()
+        _run_safe_migrations()
         if app.config.get("AUTO_SEED", True):
             seed_database()
 

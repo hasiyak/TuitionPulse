@@ -1,5 +1,5 @@
 import io
-import os
+import sqlite3
 import tempfile
 
 import pytest
@@ -7,7 +7,7 @@ import pytest
 from app import create_app
 from app.config import TestConfig
 from app.extensions import db
-from app.models import AlertLog, FeePayment, Student, TuitionClass
+from app.models import AlertLog, Student, TuitionClass
 from app.seed import seed_database
 
 
@@ -54,27 +54,111 @@ def test_auth_login_me_and_rbac(client):
     assert me_resp.status_code == 200
     assert me_resp.get_json()["user"]["email"] == "student1@tuitionpulse.lk"
 
-    # Student cannot access admin/teacher analytics or create classes
+    # Student cannot access analytics or create classes
     assert client.get("/api/v1/analytics/overview", headers=_auth_headers(student_token)).status_code == 403
     assert client.post("/api/v1/classes", json={}, headers=_auth_headers(student_token)).status_code == 403
 
     # Unauthenticated access is blocked
     assert client.get("/api/v1/students").status_code == 401
 
-    # Teacher can access analytics and create student
-    teacher_login = _login(client, "teacher@tuitionpulse.lk")
-    teacher_token = teacher_login["access_token"]
-    analytics_resp = client.get("/api/v1/analytics/overview?month=2026-12", headers=_auth_headers(teacher_token))
-    assert analytics_resp.status_code == 200
-    overview = analytics_resp.get_json()
-    assert overview["total_students"] >= 7
-    assert overview["total_classes"] == 3
-    assert overview["monthly_revenue_lkr"] > 0
-    assert overview["unpaid_fees_count"] > 0
-    assert len(overview["class_breakdown"]) == 3
+    # Admin sees all 3 classes + revenue split
+    admin_token = _login(client, "admin@tuitionpulse.lk")["access_token"]
+    admin_resp = client.get("/api/v1/analytics/overview?month=2026-12", headers=_auth_headers(admin_token))
+    assert admin_resp.status_code == 200
+    admin_overview = admin_resp.get_json()
+    assert admin_overview["total_students"] >= 7
+    assert admin_overview["total_classes"] == 3
+    assert admin_overview["monthly_revenue_lkr"] > 0
+    assert admin_overview["total_collected_lkr"] == admin_overview["monthly_revenue_lkr"]
+    assert admin_overview["institute_share_lkr"] > 0
+    assert admin_overview["teacher_payouts_lkr"] > 0
+    assert round(admin_overview["institute_share_lkr"] + admin_overview["teacher_payouts_lkr"], 2) == round(
+        admin_overview["total_collected_lkr"], 2
+    )
+    assert len(admin_overview["class_breakdown"]) == 3
+    for item in admin_overview["class_breakdown"]:
+        assert "institute_commission_pct" in item
+        assert "institute_share_lkr" in item
+        assert "teacher_payout_lkr" in item
+
+    # Teacher sees only their own 2 classes & own revenue
+    teacher_token = _login(client, "teacher@tuitionpulse.lk")["access_token"]
+    teacher_resp = client.get("/api/v1/analytics/overview?month=2026-12", headers=_auth_headers(teacher_token))
+    assert teacher_resp.status_code == 200
+    teacher_overview = teacher_resp.get_json()
+    assert teacher_overview["total_classes"] == 2
+    assert len(teacher_overview["class_breakdown"]) == 2
+    assert teacher_overview["monthly_revenue_lkr"] < admin_overview["monthly_revenue_lkr"]
+
+    # Teacher cannot register staff/teacher users via /auth/register
+    reg_forbidden = client.post(
+        "/api/v1/auth/register",
+        headers=_auth_headers(teacher_token),
+        json={"full_name": "Blocked", "email": "blocked@tuitionpulse.lk", "password": "Password123", "role": "staff"},
+    )
+    assert reg_forbidden.status_code == 403
 
 
-def test_student_card_and_create_student(client):
+def test_admin_user_management_crud_and_deactivation(client):
+    admin_token = _login(client, "admin@tuitionpulse.lk")["access_token"]
+    teacher_token = _login(client, "teacher@tuitionpulse.lk")["access_token"]
+    staff_token = _login(client, "staff@tuitionpulse.lk")["access_token"]
+
+    # Non-admins cannot access /api/v1/users
+    assert client.get("/api/v1/users", headers=_auth_headers(teacher_token)).status_code == 403
+    assert client.get("/api/v1/users", headers=_auth_headers(staff_token)).status_code == 403
+
+    # List teachers and staff
+    list_resp = client.get("/api/v1/users", headers=_auth_headers(admin_token))
+    assert list_resp.status_code == 200
+    users = list_resp.get_json()["users"]
+    assert any(u["role"] == "teacher" and u["classes_count"] >= 1 for u in users)
+    assert all("password_hash" not in u for u in users)
+
+    # Admin creates a new staff user
+    create_resp = client.post(
+        "/api/v1/users",
+        headers=_auth_headers(admin_token),
+        json={
+            "full_name": "Kasun Fernando",
+            "email": "kasun.staff@tuitionpulse.lk",
+            "password": "Password@2026",
+            "role": "staff",
+            "phone": "94778889999",
+        },
+    )
+    assert create_resp.status_code == 201, create_resp.get_json()
+    created_user = create_resp.get_json()["user"]
+    assert created_user["role"] == "staff"
+    assert created_user["is_active"] is True
+
+    # Admin edits and deactivates the created user
+    patch_resp = client.patch(
+        f"/api/v1/users/{created_user['id']}",
+        headers=_auth_headers(admin_token),
+        json={"full_name": "Kasun F.", "is_active": False},
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.get_json()["user"]["is_active"] is False
+
+    # Deactivated user cannot log in
+    blocked_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "kasun.staff@tuitionpulse.lk", "password": "Password@2026"},
+    )
+    assert blocked_login.status_code == 403
+
+    # Admin cannot deactivate self
+    admin_me = client.get("/api/v1/auth/me", headers=_auth_headers(admin_token)).get_json()["user"]
+    self_deactivate = client.patch(
+        f"/api/v1/users/{admin_me['id']}",
+        headers=_auth_headers(admin_token),
+        json={"is_active": False},
+    )
+    assert self_deactivate.status_code == 400
+
+
+def test_student_card_search_and_unenroll(client):
     student_token = _login(client, "student1@tuitionpulse.lk")["access_token"]
     card_resp = client.get("/api/v1/students/me/card", headers=_auth_headers(student_token))
     assert card_resp.status_code == 200
@@ -97,7 +181,7 @@ def test_student_card_and_create_student(client):
             "parent_name": "Lalith Perera",
             "parent_phone": "0779998888",
             "parent_email": "lalith@example.lk",
-            "class_ids": [1],
+            "class_ids": [1, 2],
         },
     )
     assert create_resp.status_code == 201, create_resp.get_json()
@@ -105,13 +189,39 @@ def test_student_card_and_create_student(client):
     assert created["student_code"].startswith("TP-2026-")
     assert created["qr_token"].startswith("TPQR-2026-")
     assert created["parent_phone"] == "94779998888"
-    assert len(created["enrollments"]) == 1
+    assert len(created["enrollments"]) == 2
+
+    # Global search by parent_phone
+    search_resp = client.get("/api/v1/students?search=94779998888", headers=_auth_headers(admin_token))
+    assert search_resp.status_code == 200
+    found = search_resp.get_json()["students"]
+    assert len(found) == 1
+    assert found[0]["id"] == created["id"]
+
+    # Unenroll via DELETE and POST
+    del_enr = client.delete(
+        f"/api/v1/classes/1/enroll/{created['id']}",
+        headers=_auth_headers(admin_token),
+    )
+    assert del_enr.status_code == 200
+    assert del_enr.get_json()["unenrolled"] is True
+
+    post_unenr = client.post(
+        "/api/v1/classes/2/unenroll",
+        headers=_auth_headers(admin_token),
+        json={"student_id": created["id"]},
+    )
+    assert post_unenr.status_code == 200
+    assert post_unenr.get_json()["unenrolled"] is True
+
+    # Confirm enrollments are inactive
+    stu_detail = client.get(f"/api/v1/students/{created['id']}", headers=_auth_headers(admin_token)).get_json()
+    assert len(stu_detail["enrollments"]) == 0
 
 
-def test_qr_scan_unpaid_warning_and_duplicate_scan(client):
+def test_qr_scan_unpaid_warning_duplicate_and_undo(client):
     staff_token = _login(client, "staff@tuitionpulse.lk")["access_token"]
 
-    # Create or get session for Physics (class 2) on 2026-12-01 (student1 is unpaid in Physics for 2026-12)
     with client.application.app_context():
         physics = TuitionClass.query.filter_by(subject="Physics").first()
         maths = TuitionClass.query.filter_by(subject="Combined Mathematics").first()
@@ -138,6 +248,16 @@ def test_qr_scan_unpaid_warning_and_duplicate_scan(client):
     assert body1["fee_status"] == "unpaid"
     assert body1["fee_warning"] is True
     assert body1["already_marked"] is False
+    record_id = body1["record"]["id"]
+
+    # Roster includes record_id
+    roster_resp = client.get(
+        f"/api/v1/sessions/{physics_session_id}/attendance",
+        headers=_auth_headers(staff_token),
+    )
+    assert roster_resp.status_code == 200
+    s1_row = next(r for r in roster_resp.get_json()["roster"] if r["student_code"] == "TP-2026-0001")
+    assert s1_row["record_id"] == record_id
 
     # Re-scan same student in same session -> already_marked=True
     scan_dup = client.post(
@@ -147,6 +267,23 @@ def test_qr_scan_unpaid_warning_and_duplicate_scan(client):
     )
     assert scan_dup.status_code == 200
     assert scan_dup.get_json()["already_marked"] is True
+
+    # Undo/delete accidental attendance mark
+    del_resp = client.delete(
+        f"/api/v1/attendance/{record_id}",
+        headers=_auth_headers(staff_token),
+    )
+    assert del_resp.status_code == 200
+    assert del_resp.get_json()["deleted"] is True
+
+    # Confirm student is back to unmarked
+    roster_after = client.get(
+        f"/api/v1/sessions/{physics_session_id}/attendance",
+        headers=_auth_headers(staff_token),
+    ).get_json()["roster"]
+    s1_after = next(r for r in roster_after if r["student_code"] == "TP-2026-0001")
+    assert s1_after["status"] == "unmarked"
+    assert s1_after["record_id"] is None
 
     # Scan student1 in Combined Maths session on 2026-12-01 (paid in 2026-12)
     maths_sess = client.post(
@@ -164,7 +301,7 @@ def test_qr_scan_unpaid_warning_and_duplicate_scan(client):
     assert scan_paid.get_json()["fee_warning"] is False
 
 
-def test_fee_marking_and_student_fee_isolation(client):
+def test_fee_marking_receipt_fields_and_student_isolation(client):
     staff_token = _login(client, "staff@tuitionpulse.lk")["access_token"]
     student_token = _login(client, "student1@tuitionpulse.lk")["access_token"]
 
@@ -173,7 +310,6 @@ def test_fee_marking_and_student_fee_isolation(client):
         physics = TuitionClass.query.filter_by(subject="Physics").first()
         s1_id, p_id = student1.id, physics.id
 
-    # Mark student1 Physics fee for 2026-12 as paid
     mark_resp = client.post(
         "/api/v1/fees/mark",
         headers=_auth_headers(staff_token),
@@ -188,19 +324,63 @@ def test_fee_marking_and_student_fee_isolation(client):
     fee = mark_resp.get_json()["fee"]
     assert fee["status"] == "paid"
     assert fee["receipt_no"].startswith("TP-RCP-202612-")
+    assert fee["marked_by_name"] == "Nimali Fernando"
+    assert fee["class_subject"] == "Physics"
 
-    # Student sees only own fee records
     stu_fees = client.get("/api/v1/fees", headers=_auth_headers(student_token))
     assert stu_fees.status_code == 200
     for row in stu_fees.get_json()["fees"]:
         assert row["student_id"] == s1_id
 
 
-def test_lms_materials_upload_validation_and_download(client):
+def test_strict_lms_rbac_upload_validation_and_download(client):
+    admin_token = _login(client, "admin@tuitionpulse.lk")["access_token"]
     teacher_token = _login(client, "teacher@tuitionpulse.lk")["access_token"]
+    other_teacher_token = _login(client, "dilshan@tuitionpulse.lk")["access_token"]
     student_token = _login(client, "student1@tuitionpulse.lk")["access_token"]
 
-    # Reject non-PDF upload
+    pdf_bytes = b"%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n"
+
+    # Admin is blocked from creating LMS content (strict role separation)
+    admin_tute = client.post(
+        "/api/v1/materials/tute",
+        headers=_auth_headers(admin_token),
+        data={
+            "class_id": "1",
+            "month_label": "2026-12",
+            "title": "Admin Blocked Tute",
+            "file": (io.BytesIO(pdf_bytes), "blocked.pdf"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert admin_tute.status_code == 403
+
+    admin_rec = client.post(
+        "/api/v1/materials/recording",
+        headers=_auth_headers(admin_token),
+        json={
+            "class_id": 1,
+            "month_label": "2026-12",
+            "title": "Admin Blocked Video",
+            "external_url": "https://youtu.be/abc123xyz",
+        },
+    )
+    assert admin_rec.status_code == 403
+
+    # Another teacher cannot upload to class 1 (owned by teacher@tuitionpulse.lk)
+    wrong_teacher_rec = client.post(
+        "/api/v1/materials/recording",
+        headers=_auth_headers(other_teacher_token),
+        json={
+            "class_id": 1,
+            "month_label": "2026-12",
+            "title": "Other Teacher Video",
+            "external_url": "https://youtu.be/abc123xyz",
+        },
+    )
+    assert wrong_teacher_rec.status_code == 403
+
+    # Reject non-PDF upload for assigned teacher
     bad_upload = client.post(
         "/api/v1/materials/tute",
         headers=_auth_headers(teacher_token),
@@ -214,8 +394,7 @@ def test_lms_materials_upload_validation_and_download(client):
     )
     assert bad_upload.status_code == 400
 
-    # Valid PDF upload
-    pdf_bytes = b"%PDF-1.4\n1 0 obj << >> endobj\n%%EOF\n"
+    # Valid PDF upload by assigned teacher
     good_upload = client.post(
         "/api/v1/materials/tute",
         headers=_auth_headers(teacher_token),
@@ -230,7 +409,7 @@ def test_lms_materials_upload_validation_and_download(client):
     assert good_upload.status_code == 201
     mat_id = good_upload.get_json()["material"]["id"]
 
-    # Add recording link
+    # Add recording link by assigned teacher
     rec_resp = client.post(
         "/api/v1/materials/recording",
         headers=_auth_headers(teacher_token),
@@ -248,7 +427,7 @@ def test_lms_materials_upload_validation_and_download(client):
     assert dl_resp.status_code == 200
     assert dl_resp.data.startswith(b"%PDF-1.4")
 
-    # Student2 is NOT enrolled in Chemistry (class 3) -> cannot download Chemistry tute
+    # Student2 is NOT enrolled in Chemistry (class 3) -> cannot view Chemistry tutes
     student2_token = _login(client, "student2@tuitionpulse.lk")["access_token"]
     chem_mats = client.get("/api/v1/materials?class_id=3", headers=_auth_headers(student2_token))
     assert chem_mats.status_code == 403
@@ -284,3 +463,46 @@ def test_absentee_alerts(client):
     with client.application.app_context():
         logs = AlertLog.query.filter_by(session_id=chem_session_id).all()
         assert len(logs) == data["absent_count"] * 2
+
+
+def test_sqlite_migration_adds_commission_column_safely():
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        db_path = f"{tmp_dir}/legacy_tuitionpulse.db"
+        conn = sqlite3.connect(db_path)
+        conn.execute(
+            """
+            CREATE TABLE classes (
+                id INTEGER PRIMARY KEY,
+                title VARCHAR(160) NOT NULL,
+                subject VARCHAR(80) NOT NULL,
+                grade_batch VARCHAR(40) NOT NULL,
+                teacher_id INTEGER NOT NULL,
+                monthly_fee_lkr NUMERIC(10, 2) NOT NULL,
+                schedule_day VARCHAR(30) NOT NULL,
+                schedule_time VARCHAR(50) NOT NULL,
+                hall_name VARCHAR(80) NOT NULL,
+                is_active BOOLEAN NOT NULL DEFAULT 1
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO classes (id, title, subject, grade_batch, teacher_id, monthly_fee_lkr, schedule_day, schedule_time, hall_name, is_active)
+            VALUES (1, 'Legacy Class', 'Physics', '2026 A/L', 1, 3000.00, 'Sunday', '08:00 AM', 'Hall A', 1)
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        class LegacyMigrationConfig(TestConfig):
+            SQLALCHEMY_DATABASE_URI = f"sqlite:///{db_path}"
+            UPLOAD_FOLDER = tmp_dir
+            AUTO_SEED = False
+
+        app = create_app(LegacyMigrationConfig)
+        with app.app_context():
+            cls = db.session.get(TuitionClass, 1)
+            assert cls is not None
+            assert float(cls.institute_commission_pct) == 20.0
+            db.session.remove()
+            db.engine.dispose()
