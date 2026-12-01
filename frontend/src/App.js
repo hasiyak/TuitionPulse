@@ -1,0 +1,126 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import Layout, { getNavItemsForRole } from './components/Layout';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
+import AttendancePage from './pages/AttendancePage';
+import ClassesPage from './pages/ClassesPage';
+import FeesPage from './pages/FeesPage';
+import LmsPage from './pages/LmsPage';
+import LoginPage from './pages/LoginPage';
+import OverviewPage from './pages/OverviewPage';
+import StudentPortalPage from './pages/StudentPortalPage';
+import StudentsPage from './pages/StudentsPage';
+
+const PAGE_META = {
+  overview: {
+    title: 'Institute Overview',
+    subtitle: 'Analytics, monthly LKR revenue, and session attendance snapshot',
+  },
+  attendance: {
+    title: 'QR Attendance & Absentee Alerts',
+    subtitle: 'Live QR card scanning with unpaid fee warnings and parent notifications',
+  },
+  classes: {
+    title: 'Classes & Enrollments',
+    subtitle: 'Manage A/L schedules, LKR monthly fees, halls, and student rosters',
+  },
+  students: {
+    title: 'Student Directory',
+    subtitle: 'A/L student profiles, QR ID cards, and parent WhatsApp contacts',
+  },
+  fees: {
+    title: 'Monthly LKR Fee Tracking',
+    subtitle: 'Mark monthly Paid/Unpaid status and issue receipt numbers',
+  },
+  lms: {
+    title: 'LMS Tutes & Recordings',
+    subtitle: 'Upload PDF tutes and publish class video links by month',
+  },
+  portal: {
+    title: 'My QR ID Card & Status',
+    subtitle: 'Digital TuitionPulse pass, monthly LKR fees, and attendance history',
+  },
+  'student-lms': {
+    title: 'My LMS Tutes & Recordings',
+    subtitle: 'Download PDF tutes and watch recordings for your enrolled classes',
+  },
+};
+
+function DashboardShell() {
+  const { user, loading, isAuthenticated } = useAuth();
+  const [activeTab, setActiveTab] = useState('');
+  const [selectedSessionId, setSelectedSessionId] = useState(null);
+
+  const allowedTabs = useMemo(() => {
+    if (!user?.role) return [];
+    return getNavItemsForRole(user.role).map((item) => item.id);
+  }, [user?.role]);
+
+  useEffect(() => {
+    if (!user?.role) {
+      setActiveTab('');
+      return;
+    }
+    if (!activeTab || !allowedTabs.includes(activeTab)) {
+      setActiveTab(allowedTabs[0] || '');
+    }
+  }, [user?.role, activeTab, allowedTabs]);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="text-center">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
+          <p className="mt-3 text-sm font-medium text-slate-600 dark:text-slate-300">
+            Loading TuitionPulse...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || !user) {
+    return <LoginPage />;
+  }
+
+  const currentTab = allowedTabs.includes(activeTab) ? activeTab : allowedTabs[0];
+  const meta = PAGE_META[currentTab] || { title: 'TuitionPulse', subtitle: '' };
+
+  const handleOpenSession = (sessionObj) => {
+    setSelectedSessionId(sessionObj?.id || null);
+    setActiveTab('attendance');
+  };
+
+  return (
+    <Layout
+      activeTab={currentTab}
+      onSelectTab={(tab) => {
+        if (tab !== 'attendance') setSelectedSessionId(null);
+        setActiveTab(tab);
+      }}
+      pageTitle={meta.title}
+      pageSubtitle={meta.subtitle}
+    >
+      {currentTab === 'overview' ? <OverviewPage onOpenSession={handleOpenSession} /> : null}
+      {currentTab === 'attendance' ? (
+        <AttendancePage initialSessionId={selectedSessionId} />
+      ) : null}
+      {currentTab === 'classes' ? <ClassesPage /> : null}
+      {currentTab === 'students' ? <StudentsPage /> : null}
+      {currentTab === 'fees' ? <FeesPage /> : null}
+      {currentTab === 'lms' ? <LmsPage /> : null}
+      {currentTab === 'portal' ? <StudentPortalPage section="portal" /> : null}
+      {currentTab === 'student-lms' ? <StudentPortalPage section="student-lms" /> : null}
+    </Layout>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <AuthProvider>
+        <DashboardShell />
+      </AuthProvider>
+    </ThemeProvider>
+  );
+}
