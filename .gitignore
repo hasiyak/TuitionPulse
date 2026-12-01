@@ -1,0 +1,40 @@
+﻿# Dependencies
+node_modules/
+frontend/node_modules/
+
+# Python virtual environments & cache
+venv/
+.venv/
+backend/venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environment variables & secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+
+# Local databases & uploads
+*.db
+*.sqlite
+*.sqlite3
+backend/instance/
+backend/uploads/tutes/*
+!backend/uploads/tutes/.gitkeep
+
+# Production builds & logs
+frontend/build/
+dist/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
