@@ -1,0 +1,70 @@
+from datetime import datetime, timezone
+
+from app.extensions import db
+
+
+class TuitionClass(db.Model):
+    __tablename__ = "classes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(160), nullable=False)
+    subject = db.Column(db.String(80), nullable=False)
+    grade_batch = db.Column(db.String(40), nullable=False)
+    teacher_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    monthly_fee_lkr = db.Column(db.Numeric(10, 2), nullable=False)
+    schedule_day = db.Column(db.String(30), nullable=False)
+    schedule_time = db.Column(db.String(50), nullable=False)
+    hall_name = db.Column(db.String(80), nullable=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+
+    teacher = db.relationship("User", back_populates="classes_taught")
+    enrollments = db.relationship("Enrollment", back_populates="tuition_class", cascade="all, delete-orphan")
+    sessions = db.relationship("ClassSession", back_populates="tuition_class", cascade="all, delete-orphan")
+    fee_payments = db.relationship("FeePayment", back_populates="tuition_class", cascade="all, delete-orphan")
+    learning_materials = db.relationship(
+        "LearningMaterial", back_populates="tuition_class", cascade="all, delete-orphan"
+    )
+
+    def to_dict(self) -> dict:
+        active_enrollments = sum(1 for e in self.enrollments if e.is_active)
+        return {
+            "id": self.id,
+            "title": self.title,
+            "subject": self.subject,
+            "grade_batch": self.grade_batch,
+            "teacher_id": self.teacher_id,
+            "teacher_name": self.teacher.full_name if self.teacher else None,
+            "monthly_fee_lkr": float(self.monthly_fee_lkr),
+            "schedule_day": self.schedule_day,
+            "schedule_time": self.schedule_time,
+            "hall_name": self.hall_name,
+            "is_active": self.is_active,
+            "enrolled_count": active_enrollments,
+        }
+
+
+class Enrollment(db.Model):
+    __tablename__ = "enrollments"
+    __table_args__ = (
+        db.UniqueConstraint("student_id", "class_id", name="uq_enrollment_student_class"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    student_id = db.Column(db.Integer, db.ForeignKey("students.id"), nullable=False, index=True)
+    class_id = db.Column(db.Integer, db.ForeignKey("classes.id"), nullable=False, index=True)
+    enrolled_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+
+    student = db.relationship("Student", back_populates="enrollments")
+    tuition_class = db.relationship("TuitionClass", back_populates="enrollments")
+
+    def to_dict(self) -> dict:
+        return {
+            "id": self.id,
+            "student_id": self.student_id,
+            "class_id": self.class_id,
+            "class_title": self.tuition_class.title if self.tuition_class else None,
+            "monthly_fee_lkr": float(self.tuition_class.monthly_fee_lkr) if self.tuition_class else None,
+            "enrolled_at": self.enrolled_at.isoformat() if self.enrolled_at else None,
+            "is_active": self.is_active,
+        }

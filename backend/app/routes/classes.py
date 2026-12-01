@@ -1,0 +1,176 @@
+from datetime import date
+
+from flask import Blueprint, jsonify, request
+from flask_jwt_extended import jwt_required
+
+from app.extensions import db
+from app.models import Enrollment, FeePayment, Student, TuitionClass, User
+from app.utils.auth import get_current_user, roles_required
+
+
+classes_bp = Blueprint("classes", __name__, url_prefix="/classes")
+
+
+@classes_bp.get("")
+@jwt_required()
+def list_classes():
+    user = get_current_user()
+    if not user or not user.is_active:
+        return jsonify({"error": "Authentication required"}), 401
+
+    include_inactive = request.args.get("include_inactive", "false").lower() == "true"
+    query = TuitionClass.query
+    if not include_inactive:
+        query = query.filter_by(is_active=True)
+
+    classes = query.order_by(TuitionClass.id.asc()).all()
+    return jsonify({"classes": [c.to_dict() for c in classes]}), 200
+
+
+@classes_bp.post("")
+@roles_required("admin", "teacher")
+def create_class():
+    user = get_current_user()
+    data = request.get_json(silent=True) or {}
+
+    title = (data.get("title") or "").strip()
+    subject = (data.get("subject") or "").strip()
+    grade_batch = (data.get("grade_batch") or "2026 A/L").strip()
+    monthly_fee_lkr = data.get("monthly_fee_lkr")
+    schedule_day = (data.get("schedule_day") or "").strip()
+    schedule_time = (data.get("schedule_time") or "").strip()
+    hall_name = (data.get("hall_name") or "").strip()
+    teacher_id = data.get("teacher_id") or user.id
+
+    if not all([title, subject, grade_batch, schedule_day, schedule_time, hall_name]) or monthly_fee_lkr is None:
+        return jsonify({"error": "Missing required class fields"}), 400
+
+    try:
+        fee_val = float(monthly_fee_lkr)
+        if fee_val < 0:
+            raise ValueError()
+    except (TypeError, ValueError):
+        return jsonify({"error": "monthly_fee_lkr must be a non-negative number"}), 400
+
+    teacher = db.session.get(User, teacher_id)
+    if not teacher or teacher.role not in ("teacher", "admin"):
+        return jsonify({"error": "Invalid teacher_id"}), 400
+
+    cls = TuitionClass(
+        title=title,
+        subject=subject,
+        grade_batch=grade_batch,
+        teacher_id=teacher.id,
+        monthly_fee_lkr=fee_val,
+        schedule_day=schedule_day,
+        schedule_time=schedule_time,
+        hall_name=hall_name,
+        is_active=bool(data.get("is_active", True)),
+    )
+    db.session.add(cls)
+    db.session.commit()
+    return jsonify({"class": cls.to_dict()}), 201
+
+
+@classes_bp.patch("/<int:class_id>")
+@roles_required("admin", "teacher")
+def update_class(class_id: int):
+    cls = db.session.get(TuitionClass, class_id)
+    if not cls:
+        return jsonify({"error": "Class not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    for field in ("title", "subject", "grade_batch", "schedule_day", "schedule_time", "hall_name"):
+        if field in data and data[field] is not None:
+            setattr(cls, field, str(data[field]).strip())
+
+    if "monthly_fee_lkr" in data and data["monthly_fee_lkr"] is not None:
+        try:
+            fee_val = float(data["monthly_fee_lkr"])
+            if fee_val < 0:
+                raise ValueError()
+            cls.monthly_fee_lkr = fee_val
+        except (TypeError, ValueError):
+            return jsonify({"error": "monthly_fee_lkr must be a non-negative number"}), 400
+
+    if "teacher_id" in data and data["teacher_id"] is not None:
+        teacher = db.session.get(User, data["teacher_id"])
+        if not teacher or teacher.role not in ("teacher", "admin"):
+            return jsonify({"error": "Invalid teacher_id"}), 400
+        cls.teacher_id = teacher.id
+
+    if "is_active" in data:
+        cls.is_active = bool(data["is_active"])
+
+    db.session.commit()
+    return jsonify({"class": cls.to_dict()}), 200
+
+
+@classes_bp.get("/<int:class_id>/students")
+@roles_required("admin", "teacher", "staff")
+def class_students(class_id: int):
+    cls = db.session.get(TuitionClass, class_id)
+    if not cls:
+        return jsonify({"error": "Class not found"}), 404
+
+    billing_month = (request.args.get("month") or date.today().strftime("%Y-%m")).strip()
+    enrollments = (
+        Enrollment.query.filter_by(class_id=cls.id, is_active=True)
+        .order_by(Enrollment.id.asc())
+        .all()
+    )
+
+    students_out = []
+    for enr in enrollments:
+        student_data = enr.student.to_dict()
+        fee = FeePayment.query.filter_by(
+            student_id=enr.student_id, class_id=cls.id, billing_month=billing_month
+        ).first()
+        student_data["enrollment_id"] = enr.id
+        student_data["enrolled_at"] = enr.enrolled_at.isoformat() if enr.enrolled_at else None
+        student_data["current_month_fee_status"] = fee.status if fee else "unpaid"
+        students_out.append(student_data)
+
+    return jsonify({"class": cls.to_dict(), "students": students_out}), 200
+
+
+@classes_bp.post("/<int:class_id>/enroll")
+@roles_required("admin", "teacher", "staff")
+def enroll_student(class_id: int):
+    cls = db.session.get(TuitionClass, class_id)
+    if not cls:
+        return jsonify({"error": "Class not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    student_ids = []
+    if data.get("student_id") is not None:
+        student_ids.append(data["student_id"])
+    if isinstance(data.get("student_ids"), list):
+        student_ids.extend(data["student_ids"])
+
+    if not student_ids:
+        return jsonify({"error": "student_id or student_ids is required"}), 400
+
+    enrollments_out = []
+    for sid in student_ids:
+        student = db.session.get(Student, sid)
+        if not student:
+            return jsonify({"error": f"Student {sid} not found"}), 404
+
+        existing = Enrollment.query.filter_by(student_id=student.id, class_id=cls.id).first()
+        if existing:
+            existing.is_active = True
+            enrollments_out.append(existing)
+        else:
+            enr = Enrollment(student_id=student.id, class_id=cls.id, is_active=True)
+            db.session.add(enr)
+            db.session.flush()
+            enrollments_out.append(enr)
+
+    db.session.commit()
+    return jsonify(
+        {
+            "enrollment": enrollments_out[0].to_dict(),
+            "enrollments": [e.to_dict() for e in enrollments_out],
+        }
+    ), 201
