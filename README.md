@@ -24,13 +24,16 @@ For the full ERD and REST endpoint contract, see [docs/ARCHITECTURE.md](docs/ARC
 
 | Area | Capabilities |
 | :--- | :--- |
-| **Role-Based Access (RBAC)** | Separate workspaces for **Teacher / Admin**, **Staff / Card Marker**, and **Student** backed by signed JWT tokens. |
-| **QR Attendance Gate** | Live webcam QR scanning (`html5-qrcode`) plus handheld/manual `TPQR-...` or `TP-...` fallback, Web Audio API confirmation tones, and duplicate-scan protection. |
+| **Strict Role Separation (RBAC)** | **Admin** manages Teachers & Staff (`GET/POST/PATCH /api/v1/users`), assigns Teachers & commission `%` to classes, and oversees institute-wide finances (with LMS upload clutter removed). **Teacher** owns class-specific LMS tutes/videos, attendance, and payouts. **Staff** handles QR desk check-ins and fees. |
+| **Teacher & Staff Management** | Admin-only `Teachers & Staff` workspace to create, edit, filter, and activate/deactivate Teacher and Card Marker accounts. |
+| **Institute vs. Teacher Revenue Split** | Configurable `institute_commission_pct` (default `20%`) per class with live **Total Collected (LKR)**, **Institute Share (LKR)**, and **Teacher Payouts (LKR)** analytics. |
+| **QR Attendance & Undo** | Live webcam QR scanning (`html5-qrcode`), manual `TPQR-...` / `TP-...` entry, Web Audio confirmation tones, duplicate-scan protection, and **Remove / Undo Attendance** (`DELETE /api/v1/attendance/<id>`) with confirmation. |
 | **Unpaid LKR Fee Warning** | Scanning a student immediately checks the session's `YYYY-MM` fee record and raises a prominent unpaid fee warning with a one-click **Mark Fee Paid** action. |
-| **Monthly LKR Fee Tracking** | Filterable Paid/Unpaid ledger by class and month (`YYYY-MM`), generating unique receipt numbers (`TP-RCP-YYYYMM-...`). |
+| **Monthly LKR Fees & Printable Receipts** | Filterable Paid/Unpaid ledger by class and month (`YYYY-MM`), unique receipt numbers (`TP-RCP-YYYYMM-...`), and a print-ready **Print / Save Receipt** modal (`@media print` PDF/print view). |
+| **Global Student Search & Enrollment** | Search students by Name, `TP-` code, School, or Parent Phone (`947...`) and toggle class **Enroll / Unenroll** directly from the Students directory. |
 | **One-Click Absentee Alerts** | Detects enrolled students not marked present/late for a session, sends/mocks parent email alerts, generates `wa.me` WhatsApp links, and records `alert_logs`. |
-| **LMS Hub** | Upload PDF tutes and publish YouTube/Drive/Vimeo recording links organized by class and month; students only access classes they are enrolled in. |
-| **Student Portal** | Personal digital QR ID card (`QRCodeCanvas` + PNG download), attendance history, monthly LKR fee status, and enrolled LMS downloads. |
+| **Teacher-Owned LMS Hub** | Teachers upload PDF tutes and publish YouTube/Drive/Vimeo recording links for their assigned classes; students only access classes they are enrolled in. |
+| **Student Portal** | Personal digital QR ID card (`QRCodeCanvas` + PNG download), attendance history, monthly LKR fee status with printable receipts, and enrolled LMS downloads. |
 
 ---
 
@@ -96,10 +99,10 @@ All seeded demo accounts use password **`Pulse@2026`** (quick-fill buttons are a
 
 | Role | Email | Password | Primary Workspace |
 | :--- | :--- | :--- | :--- |
-| **Admin** | `admin@tuitionpulse.lk` | `Pulse@2026` | Full Institute Analytics, Classes, Students, Fees, LMS |
-| **Teacher** | `teacher@tuitionpulse.lk` | `Pulse@2026` | Analytics, QR Attendance, Classes, Students, Fees, LMS |
-| **Staff / Card Marker** | `staff@tuitionpulse.lk` | `Pulse@2026` | Live QR Attendance Scanner, Absentee Alerts, Fee Marking |
-| **Student (Demo 1)** | `student1@tuitionpulse.lk` | `Pulse@2026` | Digital QR Card (`TPQR-2026-0001`), Fees, LMS Tutes & Videos |
+| **Admin** | `admin@tuitionpulse.lk` | `Pulse@2026` | Institute Revenue Split & Analytics, Teachers & Staff Management, Classes, Students, Fees |
+| **Teacher** | `teacher@tuitionpulse.lk` | `Pulse@2026` | Own Class Revenue & Analytics, Attendance & QR, Classes, Students, Fees, LMS Tutes & Videos |
+| **Staff / Card Marker** | `staff@tuitionpulse.lk` | `Pulse@2026` | Live QR Attendance Scanner, Absentee Alerts, Fee Marking, Student Search & Enrollment |
+| **Student (Demo 1)** | `student1@tuitionpulse.lk` | `Pulse@2026` | Digital QR Card (`TPQR-2026-0001`), Fees & Printable Receipts, LMS Tutes & Videos |
 
 Seeded demo data includes **3 A/L classes** (`2026 A/L Combined Maths - Theory` LKR 3,500, `2026 A/L Physics - Revision` LKR 3,000, `2026 A/L Chemistry - Theory` LKR 3,500), **7 Sri Lankan A/L students** (`TP-2026-0001` through `TP-2026-0007`) with `947XXXXXXXX` parent WhatsApp contacts, both `paid` and `unpaid` `2026-12` fee records (so unpaid QR scan warnings work immediately), sample sessions, PDF tutes, and recording links.
 
