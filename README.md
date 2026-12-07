@@ -34,7 +34,8 @@ For the full ERD and REST endpoint contract, see [docs/ARCHITECTURE.md](docs/ARC
 | **Global Student Search & Enrollment** | Search students by Name, `TP-` code, School, or Parent Phone (`947...`) and toggle class **Enroll / Unenroll** directly from the Students directory. |
 | **One-Click Absentee Alerts** | Detects enrolled students not marked present/late for a session, sends/mocks parent email alerts, generates `wa.me` WhatsApp links, and records `alert_logs`. |
 | **Teacher-Owned LMS Hub** | Teachers upload PDF tutes and publish YouTube/Drive/Vimeo recording links for their assigned classes; students only access classes they are enrolled in. |
-| **Student Portal** | Personal digital QR ID card (`QRCodeCanvas` + PNG download), attendance history, monthly LKR fee status with printable receipts, and enrolled LMS downloads. |
+| **Student Portal & My Classes** | Personal digital QR ID card (`QRCodeCanvas` + PNG download), `My Classes` directory showing enrolled timetables/halls/lecturers plus searchable institute classes, attendance history, monthly LKR fee status with printable receipts, and enrolled LMS downloads. |
+| **Self-Service Profile & Security** | All roles (`Admin`, `Teacher`, `Staff`, `Student`) can update personal/contact details (`PATCH /api/v1/auth/me`) and change passwords (`POST /api/v1/auth/change-password`) from the `My Profile` page. |
 
 ---
 
