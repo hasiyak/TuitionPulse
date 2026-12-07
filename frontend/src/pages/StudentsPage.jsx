@@ -144,7 +144,7 @@ export default function StudentsPage() {
   return (
     <div className="space-y-6">
       {/* Global Search & Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white/95 p-4 shadow-card dark:border-slate-800 dark:bg-slate-900/95">
         <div className="flex flex-1 flex-wrap items-center gap-3">
           <div className="relative min-w-[260px] flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -193,7 +193,7 @@ export default function StudentsPage() {
       ) : null}
 
       {/* Students Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-card dark:border-slate-800 dark:bg-slate-900/95">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>

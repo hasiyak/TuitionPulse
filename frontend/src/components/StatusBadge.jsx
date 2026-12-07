@@ -16,16 +16,32 @@ const VARIANT_STYLES = {
   manual: 'bg-sky-50 text-sky-700 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-500/30',
 };
 
+const DOT_STYLES = {
+  paid: 'bg-emerald-500',
+  present: 'bg-emerald-500',
+  sent: 'bg-emerald-500',
+  active: 'bg-emerald-500',
+  unpaid: 'bg-rose-500',
+  absent: 'bg-rose-500',
+  failed: 'bg-rose-500',
+  late: 'bg-amber-500',
+  mocked: 'bg-amber-500',
+  qr: 'bg-indigo-500',
+  manual: 'bg-sky-500',
+};
+
 export default function StatusBadge({ status, label }) {
   const normalized = String(status || '').toLowerCase();
   const classes =
     VARIANT_STYLES[normalized] ||
     'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-500/20 dark:bg-slate-800 dark:text-slate-300';
+  const dotClass = DOT_STYLES[normalized] || 'bg-slate-400';
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${classes}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${classes}`}
     >
+      <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
       {label || status || '—'}
     </span>
   );

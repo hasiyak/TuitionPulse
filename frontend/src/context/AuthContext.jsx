@@ -19,6 +19,12 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
+  const updateUser = useCallback((updatedUser) => {
+    if (!updatedUser) return;
+    setStoredAuth(getStoredToken(), updatedUser);
+    setUser(updatedUser);
+  }, []);
+
   useEffect(() => {
     setUnauthorizedHandler(logout);
     return () => setUnauthorizedHandler(null);
@@ -77,6 +83,7 @@ export function AuthProvider({ children }) {
         login,
         logout,
         refreshUser,
+        updateUser,
       }}
     >
       {children}

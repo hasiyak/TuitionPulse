@@ -8,6 +8,7 @@ import FeesPage from './pages/FeesPage';
 import LmsPage from './pages/LmsPage';
 import LoginPage from './pages/LoginPage';
 import OverviewPage from './pages/OverviewPage';
+import ProfilePage from './pages/ProfilePage';
 import StudentPortalPage from './pages/StudentPortalPage';
 import StudentsPage from './pages/StudentsPage';
 import UsersPage from './pages/UsersPage';
@@ -23,7 +24,7 @@ const PAGE_META = {
   },
   classes: {
     title: 'Classes & Enrollments',
-    subtitle: 'Manage A/L schedules, LKR monthly fees, commission split, and rosters',
+    subtitle: 'Manage A/L schedules, cover images, LKR monthly fees, and rosters',
   },
   students: {
     title: 'Student Directory',
@@ -45,9 +46,17 @@ const PAGE_META = {
     title: 'My QR ID Card & Status',
     subtitle: 'Digital TuitionPulse pass, monthly LKR fees, and attendance history',
   },
+  'student-classes': {
+    title: 'My Classes & Institute Timetable',
+    subtitle: 'Your enrolled A/L classes, halls, lecturers, and full institute schedule',
+  },
   'student-lms': {
     title: 'My LMS Tutes & Recordings',
     subtitle: 'Download PDF tutes and watch recordings for your enrolled classes',
+  },
+  profile: {
+    title: 'My Profile & Security',
+    subtitle: 'Update your personal details and change your account password',
   },
 };
 
@@ -73,9 +82,9 @@ function DashboardShell() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-950">
+      <div className="tp-ambient-bg flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-950">
         <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
+          <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-indigo-600 border-t-transparent" />
           <p className="mt-3 text-sm font-medium text-slate-600 dark:text-slate-300">
             Loading TuitionPulse...
           </p>
@@ -118,9 +127,13 @@ function DashboardShell() {
       {currentTab === 'portal' && user.role === 'student' ? (
         <StudentPortalPage section="portal" />
       ) : null}
+      {currentTab === 'student-classes' && user.role === 'student' ? (
+        <StudentPortalPage section="student-classes" />
+      ) : null}
       {currentTab === 'student-lms' && user.role === 'student' ? (
         <StudentPortalPage section="student-lms" />
       ) : null}
+      {currentTab === 'profile' ? <ProfilePage /> : null}
     </Layout>
   );
 }

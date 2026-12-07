@@ -9,20 +9,22 @@ test('renders TuitionPulse sign in screen', () => {
   expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument();
 });
 
-test('enforces strict role separation in navigation items', () => {
+test('enforces strict role separation and includes profile & student classes navigation', () => {
   const adminIds = getNavItemsForRole('admin').map((i) => i.id);
   expect(adminIds).toContain('users');
+  expect(adminIds).toContain('profile');
   expect(adminIds).not.toContain('lms');
 
   const teacherIds = getNavItemsForRole('teacher').map((i) => i.id);
   expect(teacherIds).toContain('lms');
+  expect(teacherIds).toContain('profile');
   expect(teacherIds).not.toContain('users');
 
   const staffIds = getNavItemsForRole('staff').map((i) => i.id);
-  expect(staffIds).toEqual(['attendance', 'fees', 'students']);
+  expect(staffIds).toEqual(['attendance', 'fees', 'students', 'profile']);
 
   const studentIds = getNavItemsForRole('student').map((i) => i.id);
-  expect(studentIds).toEqual(['portal', 'student-lms']);
+  expect(studentIds).toEqual(['portal', 'student-classes', 'student-lms', 'profile']);
 });
 
 test('resolveAssetUrl resolves relative API paths and preserves external URLs', () => {

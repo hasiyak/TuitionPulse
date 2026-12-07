@@ -109,7 +109,7 @@ export default function FeesPage() {
   return (
     <div className="space-y-6">
       {/* Filters & Summary Bar */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="rounded-2xl border border-slate-200/80 bg-white/95 p-5 shadow-card dark:border-slate-800 dark:bg-slate-900/95">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <select
@@ -178,7 +178,7 @@ export default function FeesPage() {
       ) : null}
 
       {/* Fee Records Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-card dark:border-slate-800 dark:bg-slate-900/95">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
