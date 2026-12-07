@@ -47,3 +47,29 @@ def is_valid_recording_url(url: str | None) -> bool:
 
 def is_pdf_filename(filename: str | None) -> bool:
     return bool(filename and filename.lower().endswith(".pdf"))
+
+
+ALLOWED_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def is_valid_image_filename(filename: str | None) -> bool:
+    return bool(filename and filename.lower().endswith(ALLOWED_IMAGE_EXTENSIONS))
+
+
+def is_valid_image_magic(header: bytes) -> bool:
+    if not header:
+        return False
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return True
+    if header.startswith(b"\xff\xd8\xff"):
+        return True
+    if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return True
+    return False
+
+
+def is_valid_http_url(url: str | None) -> bool:
+    if not url:
+        return False
+    parsed = urlparse(url.strip())
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)

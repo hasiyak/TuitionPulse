@@ -1,14 +1,51 @@
+import os
 from datetime import date
+from uuid import uuid4
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_from_directory
 from flask_jwt_extended import jwt_required
+from werkzeug.utils import secure_filename
 
 from app.extensions import db
 from app.models import Enrollment, FeePayment, Student, TuitionClass, User
 from app.utils.auth import get_current_user, roles_required
+from app.utils.validators import (
+    is_valid_http_url,
+    is_valid_image_filename,
+    is_valid_image_magic,
+)
 
 
 classes_bp = Blueprint("classes", __name__, url_prefix="/classes")
+
+
+def _remove_local_cover_image(cover_image: str | None) -> None:
+    if not cover_image or cover_image.startswith(("http://", "https://")):
+        return
+    img_dir = os.path.abspath(current_app.config["CLASS_IMAGES_FOLDER"])
+    target = os.path.join(img_dir, os.path.basename(cover_image))
+    if os.path.isfile(target):
+        try:
+            os.remove(target)
+        except OSError:
+            pass
+
+
+def _authorize_class_edit(cls: TuitionClass, user: User):
+    if user.role == "teacher" and cls.teacher_id != user.id:
+        return jsonify({"error": "Forbidden: you can only modify your own classes"}), 403
+    return None
+
+
+def _parse_cover_image(raw_val) -> tuple[str | None, str | None]:
+    if raw_val is None:
+        return None, None
+    val = str(raw_val).strip()
+    if not val:
+        return None, None
+    if not is_valid_http_url(val):
+        return None, "cover_image must be a valid http or https URL"
+    return val, None
 
 
 def _parse_commission_pct(raw_val, default: float = 20.0) -> tuple[float | None, str | None]:
@@ -98,6 +135,10 @@ def create_class():
     if not teacher or not teacher.is_active or teacher.role not in ("teacher", "admin"):
         return jsonify({"error": "Invalid or inactive teacher_id"}), 400
 
+    cover_image, cover_error = _parse_cover_image(data.get("cover_image"))
+    if cover_error:
+        return jsonify({"error": cover_error}), 400
+
     cls = TuitionClass(
         title=title,
         subject=subject,
@@ -108,6 +149,7 @@ def create_class():
         schedule_time=schedule_time,
         hall_name=hall_name,
         institute_commission_pct=commission_pct,
+        cover_image=cover_image,
         is_active=bool(data.get("is_active", True)),
     )
     db.session.add(cls)
@@ -118,9 +160,14 @@ def create_class():
 @classes_bp.patch("/<int:class_id>")
 @roles_required("admin", "teacher")
 def update_class(class_id: int):
+    user = get_current_user()
     cls = db.session.get(TuitionClass, class_id)
     if not cls:
         return jsonify({"error": "Class not found"}), 404
+
+    auth_err = _authorize_class_edit(cls, user)
+    if auth_err:
+        return auth_err
 
     data = request.get_json(silent=True) or {}
     for field in ("title", "subject", "grade_batch", "schedule_day", "schedule_time", "hall_name"):
@@ -148,11 +195,93 @@ def update_class(class_id: int):
             return jsonify({"error": "Invalid or inactive teacher_id"}), 400
         cls.teacher_id = teacher.id
 
+    if "cover_image" in data:
+        cover_image, cover_error = _parse_cover_image(data.get("cover_image"))
+        if cover_error:
+            return jsonify({"error": cover_error}), 400
+        if cls.cover_image and cls.cover_image != cover_image:
+            _remove_local_cover_image(cls.cover_image)
+        cls.cover_image = cover_image
+
     if "is_active" in data:
         cls.is_active = bool(data["is_active"])
 
     db.session.commit()
     return jsonify({"class": cls.to_dict()}), 200
+
+
+@classes_bp.post("/<int:class_id>/image")
+@roles_required("admin", "teacher")
+def upload_class_image(class_id: int):
+    user = get_current_user()
+    cls = db.session.get(TuitionClass, class_id)
+    if not cls:
+        return jsonify({"error": "Class not found"}), 404
+
+    auth_err = _authorize_class_edit(cls, user)
+    if auth_err:
+        return auth_err
+
+    uploaded_file = request.files.get("file")
+    if not uploaded_file or not uploaded_file.filename:
+        return jsonify({"error": "Image file is required"}), 400
+
+    original_name = uploaded_file.filename
+    if not is_valid_image_filename(original_name):
+        return jsonify({"error": "Only .png, .jpg, .jpeg, or .webp images are allowed"}), 400
+
+    header = uploaded_file.stream.read(16)
+    uploaded_file.stream.seek(0)
+    if not is_valid_image_magic(header):
+        return jsonify({"error": "Uploaded file is not a valid PNG, JPEG, or WebP image"}), 400
+
+    safe_name = secure_filename(original_name)
+    if not safe_name or not is_valid_image_filename(safe_name):
+        ext = os.path.splitext(original_name)[1].lower() or ".png"
+        safe_name = f"cover{ext}"
+    stored_filename = f"{uuid4().hex[:8]}_{safe_name}"
+
+    img_dir = os.path.abspath(current_app.config["CLASS_IMAGES_FOLDER"])
+    os.makedirs(img_dir, exist_ok=True)
+    uploaded_file.save(os.path.join(img_dir, stored_filename))
+
+    _remove_local_cover_image(cls.cover_image)
+    cls.cover_image = stored_filename
+    db.session.commit()
+    return jsonify({"class": cls.to_dict()}), 200
+
+
+@classes_bp.delete("/<int:class_id>/image")
+@roles_required("admin", "teacher")
+def delete_class_image(class_id: int):
+    user = get_current_user()
+    cls = db.session.get(TuitionClass, class_id)
+    if not cls:
+        return jsonify({"error": "Class not found"}), 404
+
+    auth_err = _authorize_class_edit(cls, user)
+    if auth_err:
+        return auth_err
+
+    _remove_local_cover_image(cls.cover_image)
+    cls.cover_image = None
+    db.session.commit()
+    return jsonify({"class": cls.to_dict()}), 200
+
+
+@classes_bp.get("/<int:class_id>/image")
+def get_class_image(class_id: int):
+    cls = db.session.get(TuitionClass, class_id)
+    if not cls or not cls.cover_image or cls.cover_image.startswith(("http://", "https://")):
+        return jsonify({"error": "Class cover image not found"}), 404
+
+    img_dir = os.path.abspath(current_app.config["CLASS_IMAGES_FOLDER"])
+    safe_basename = os.path.basename(cls.cover_image)
+    target_path = os.path.join(img_dir, safe_basename)
+    if not os.path.isfile(target_path):
+        return jsonify({"error": "Class cover image file missing"}), 404
+
+    return send_from_directory(img_dir, safe_basename)
 
 
 @classes_bp.get("/<int:class_id>/students")

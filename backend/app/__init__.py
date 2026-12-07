@@ -21,6 +21,11 @@ def _run_safe_migrations() -> None:
                 )
             )
             db.session.commit()
+        if "cover_image" not in columns:
+            db.session.execute(
+                text("ALTER TABLE classes ADD COLUMN cover_image VARCHAR(500)")
+            )
+            db.session.commit()
 
 
 def create_app(config_class=Config) -> Flask:
@@ -30,6 +35,7 @@ def create_app(config_class=Config) -> Flask:
     app.config.from_object(config_class)
 
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+    os.makedirs(app.config["CLASS_IMAGES_FOLDER"], exist_ok=True)
 
     db.init_app(app)
     jwt.init_app(app)

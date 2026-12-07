@@ -1,4 +1,5 @@
 import io
+import os
 import sqlite3
 import tempfile
 
@@ -16,6 +17,7 @@ def client():
     with tempfile.TemporaryDirectory() as tmp_uploads:
         class LocalTestConfig(TestConfig):
             UPLOAD_FOLDER = tmp_uploads
+            CLASS_IMAGES_FOLDER = tmp_uploads
 
         app = create_app(LocalTestConfig)
         with app.app_context():
@@ -497,6 +499,7 @@ def test_sqlite_migration_adds_commission_column_safely():
         class LegacyMigrationConfig(TestConfig):
             SQLALCHEMY_DATABASE_URI = f"sqlite:///{db_path}"
             UPLOAD_FOLDER = tmp_dir
+            CLASS_IMAGES_FOLDER = tmp_dir
             AUTO_SEED = False
 
         app = create_app(LegacyMigrationConfig)
@@ -504,5 +507,129 @@ def test_sqlite_migration_adds_commission_column_safely():
             cls = db.session.get(TuitionClass, 1)
             assert cls is not None
             assert float(cls.institute_commission_pct) == 20.0
+            assert cls.cover_image is None
             db.session.remove()
             db.engine.dispose()
+
+
+def test_class_cover_image_upload_serve_url_and_delete(client):
+    admin_token = _login(client, "admin@tuitionpulse.lk")["access_token"]
+    owner_teacher_token = _login(client, "teacher@tuitionpulse.lk")["access_token"]
+    other_teacher_token = _login(client, "dilshan@tuitionpulse.lk")["access_token"]
+    student_token = _login(client, "student1@tuitionpulse.lk")["access_token"]
+
+    png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+    jpeg_bytes = b"\xff\xd8\xff\xe0\x00\x10JFIF"
+
+    # Reject invalid extension / non-image magic bytes
+    bad_ext = client.post(
+        "/api/v1/classes/1/image",
+        headers=_auth_headers(owner_teacher_token),
+        data={"file": (io.BytesIO(png_bytes), "cover.txt")},
+        content_type="multipart/form-data",
+    )
+    assert bad_ext.status_code == 400
+
+    bad_magic = client.post(
+        "/api/v1/classes/1/image",
+        headers=_auth_headers(owner_teacher_token),
+        data={"file": (io.BytesIO(b"not-really-a-png"), "fake.png")},
+        content_type="multipart/form-data",
+    )
+    assert bad_magic.status_code == 400
+
+    # Other teacher cannot modify class 1 image or patch class 1
+    assert (
+        client.post(
+            "/api/v1/classes/1/image",
+            headers=_auth_headers(other_teacher_token),
+            data={"file": (io.BytesIO(png_bytes), "cover.png")},
+            content_type="multipart/form-data",
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            "/api/v1/classes/1",
+            headers=_auth_headers(other_teacher_token),
+            json={"cover_image": "https://example.com/bg.jpg"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.delete(
+            "/api/v1/classes/1/image",
+            headers=_auth_headers(other_teacher_token),
+        ).status_code
+        == 403
+    )
+
+    # Owning teacher uploads valid PNG cover image
+    upload_png = client.post(
+        "/api/v1/classes/1/image",
+        headers=_auth_headers(owner_teacher_token),
+        data={"file": (io.BytesIO(png_bytes), "maths-banner.png")},
+        content_type="multipart/form-data",
+    )
+    assert upload_png.status_code == 200, upload_png.get_json()
+    cls_data = upload_png.get_json()["class"]
+    first_filename = cls_data["cover_image"]
+    assert first_filename.endswith("_maths-banner.png")
+    assert cls_data["cover_image_url"] == f"/api/v1/classes/1/image?v={first_filename}"
+
+    # Unauthenticated GET serves the image directly
+    with client.get("/api/v1/classes/1/image") as img_resp:
+        assert img_resp.status_code == 200
+        assert img_resp.data == png_bytes
+
+    # Student card enrollment includes cover_image_url
+    card = client.get("/api/v1/students/me/card", headers=_auth_headers(student_token)).get_json()
+    class1_enr = next(e for e in card["enrollments"] if e["class_id"] == 1)
+    assert class1_enr["cover_image_url"] == f"/api/v1/classes/1/image?v={first_filename}"
+
+    # Admin replaces with JPEG and previous local file is removed
+    upload_jpg = client.post(
+        "/api/v1/classes/1/image",
+        headers=_auth_headers(admin_token),
+        data={"file": (io.BytesIO(jpeg_bytes), "maths-bg.jpg")},
+        content_type="multipart/form-data",
+    )
+    assert upload_jpg.status_code == 200
+    second_filename = upload_jpg.get_json()["class"]["cover_image"]
+    assert second_filename != first_filename
+    img_dir = client.application.config["CLASS_IMAGES_FOLDER"]
+    assert not os.path.exists(os.path.join(img_dir, first_filename))
+    assert os.path.exists(os.path.join(img_dir, second_filename))
+
+    # Delete local cover image endpoint
+    del_resp = client.delete("/api/v1/classes/1/image", headers=_auth_headers(owner_teacher_token))
+    assert del_resp.status_code == 200
+    assert del_resp.get_json()["class"]["cover_image"] is None
+    assert del_resp.get_json()["class"]["cover_image_url"] is None
+    assert not os.path.exists(os.path.join(img_dir, second_filename))
+    assert client.get("/api/v1/classes/1/image").status_code == 404
+
+    # PATCH with valid external URL, invalid URL rejection, and clearing
+    bad_url = client.patch(
+        "/api/v1/classes/1",
+        headers=_auth_headers(admin_token),
+        json={"cover_image": "ftp://invalid.example.com/img.png"},
+    )
+    assert bad_url.status_code == 400
+
+    set_url = client.patch(
+        "/api/v1/classes/1",
+        headers=_auth_headers(admin_token),
+        json={"cover_image": "https://images.example.com/maths.jpg"},
+    )
+    assert set_url.status_code == 200
+    assert set_url.get_json()["class"]["cover_image_url"] == "https://images.example.com/maths.jpg"
+
+    clear_url = client.patch(
+        "/api/v1/classes/1",
+        headers=_auth_headers(admin_token),
+        json={"cover_image": ""},
+    )
+    assert clear_url.status_code == 200
+    assert clear_url.get_json()["class"]["cover_image"] is None
+    assert clear_url.get_json()["class"]["cover_image_url"] is None

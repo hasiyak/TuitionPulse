@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import App from './App';
+import { API_BASE_URL, resolveAssetUrl } from './api/client';
 import { getNavItemsForRole } from './components/Layout';
 
 test('renders TuitionPulse sign in screen', () => {
@@ -22,4 +23,17 @@ test('enforces strict role separation in navigation items', () => {
 
   const studentIds = getNavItemsForRole('student').map((i) => i.id);
   expect(studentIds).toEqual(['portal', 'student-lms']);
+});
+
+test('resolveAssetUrl resolves relative API paths and preserves external URLs', () => {
+  const origin = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+  expect(resolveAssetUrl(null)).toBeNull();
+  expect(resolveAssetUrl('')).toBeNull();
+  expect(resolveAssetUrl('https://cdn.example.com/banner.jpg')).toBe(
+    'https://cdn.example.com/banner.jpg'
+  );
+  expect(resolveAssetUrl('blob:http://localhost:3000/abc')).toBe('blob:http://localhost:3000/abc');
+  expect(resolveAssetUrl('/api/v1/classes/1/image?v=123')).toBe(
+    `${origin}/api/v1/classes/1/image?v=123`
+  );
 });

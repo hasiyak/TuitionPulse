@@ -3,14 +3,17 @@ import {
   BookOpen,
   Clock,
   Edit3,
+  Image as ImageIcon,
   MapPin,
   Percent,
   Plus,
+  Trash2,
+  Upload,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import api from '../api/client';
+import api, { resolveAssetUrl } from '../api/client';
 import StatusBadge from '../components/StatusBadge';
 import { useAuth } from '../context/AuthContext';
 import { formatLKR, getApiErrorMessage } from '../utils/formatters';
@@ -44,6 +47,13 @@ export default function ClassesPage() {
   const [form, setForm] = useState(EMPTY_CLASS_FORM);
   const [saving, setSaving] = useState(false);
 
+  // Cover image state for Create / Edit modal
+  const [coverFile, setCoverFile] = useState(null);
+  const [coverFilePreview, setCoverFilePreview] = useState('');
+  const [coverUrlInput, setCoverUrlInput] = useState('');
+  const [existingCoverUrl, setExistingCoverUrl] = useState('');
+  const [coverRemoved, setCoverRemoved] = useState(false);
+
   // Roster & Enroll modal state
   const [rosterClass, setRosterClass] = useState(null);
   const [rosterStudents, setRosterStudents] = useState([]);
@@ -51,6 +61,18 @@ export default function ClassesPage() {
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [rosterLoading, setRosterLoading] = useState(false);
   const [enrolling, setEnrolling] = useState(false);
+
+  useEffect(() => {
+    if (!coverFile) {
+      setCoverFilePreview('');
+      return undefined;
+    }
+    const objectUrl = URL.createObjectURL(coverFile);
+    setCoverFilePreview(objectUrl);
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [coverFile]);
 
   const loadClasses = useCallback(async () => {
     setLoading(true);
@@ -81,12 +103,27 @@ export default function ClassesPage() {
     loadClasses();
   }, [loadClasses]);
 
+  const resetCoverState = (cls = null) => {
+    setCoverFile(null);
+    setCoverRemoved(false);
+    if (cls) {
+      const rawCover = cls.cover_image || '';
+      const isHttp = /^https?:\/\//i.test(rawCover);
+      setCoverUrlInput(isHttp ? rawCover : '');
+      setExistingCoverUrl(resolveAssetUrl(cls.cover_image_url) || '');
+    } else {
+      setCoverUrlInput('');
+      setExistingCoverUrl('');
+    }
+  };
+
   const openCreateModal = () => {
     setEditingClass(null);
     setForm({
       ...EMPTY_CLASS_FORM,
       teacher_id: isAdmin && teachers[0] ? String(teachers[0].id) : '',
     });
+    resetCoverState(null);
     setModalOpen(true);
   };
 
@@ -104,6 +141,7 @@ export default function ClassesPage() {
       hall_name: cls.hall_name || '',
       is_active: Boolean(cls.is_active),
     });
+    resetCoverState(cls);
     setModalOpen(true);
   };
 
@@ -112,6 +150,7 @@ export default function ClassesPage() {
     setSaving(true);
     setError('');
     try {
+      const trimmedUrl = coverUrlInput.trim();
       const payload = {
         title: form.title.trim(),
         subject: form.subject.trim(),
@@ -126,12 +165,38 @@ export default function ClassesPage() {
         if (form.teacher_id) payload.teacher_id = Number(form.teacher_id);
         payload.institute_commission_pct = Number(form.institute_commission_pct);
       }
-      if (editingClass) {
-        await api.patch(`/classes/${editingClass.id}`, payload);
-      } else {
-        await api.post('/classes', payload);
+      if (!coverFile) {
+        if (trimmedUrl) {
+          payload.cover_image = trimmedUrl;
+        } else if (editingClass && coverRemoved) {
+          payload.cover_image = null;
+        }
       }
+
+      let savedClass;
+      if (editingClass) {
+        const res = await api.patch(`/classes/${editingClass.id}`, payload);
+        savedClass = res.data?.class;
+      } else {
+        const res = await api.post('/classes', payload);
+        savedClass = res.data?.class;
+      }
+
+      const savedId = savedClass?.id || editingClass?.id;
+      if (savedId) {
+        if (coverFile) {
+          const formData = new FormData();
+          formData.append('file', coverFile);
+          await api.post(`/classes/${savedId}/image`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          });
+        } else if (editingClass && coverRemoved && !trimmedUrl) {
+          await api.delete(`/classes/${savedId}/image`);
+        }
+      }
+
       setModalOpen(false);
+      resetCoverState(null);
       await loadClasses();
     } catch (err) {
       setError(getApiErrorMessage(err, 'Failed to save class.'));
@@ -180,6 +245,11 @@ export default function ClassesPage() {
   const enrolledIdSet = new Set(rosterStudents.map((s) => s.id));
   const availableToEnroll = allStudents.filter((s) => !enrolledIdSet.has(s.id));
 
+  const previewCoverSrc =
+    coverFilePreview ||
+    coverUrlInput.trim() ||
+    (!coverRemoved && existingCoverUrl ? existingCoverUrl : '');
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -226,71 +296,130 @@ export default function ClassesPage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {classes.map((cls) => {
             const commPct = Number(cls.institute_commission_pct ?? 20);
+            const coverUrl = resolveAssetUrl(cls.cover_image_url);
+            const hasCover = Boolean(coverUrl);
+
             return (
               <div
                 key={cls.id}
-                className="flex flex-col justify-between rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+                style={hasCover ? { backgroundImage: `url("${coverUrl}")` } : undefined}
+                className={`relative flex flex-col justify-between overflow-hidden rounded-2xl border shadow-sm transition-shadow hover:shadow-md ${
+                  hasCover
+                    ? 'border-slate-800/70 bg-slate-900 bg-cover bg-center text-white'
+                    : 'border-slate-200/80 bg-white dark:border-slate-800 dark:bg-slate-900'
+                }`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300">
-                      {cls.grade_batch}
-                    </span>
-                    <StatusBadge
-                      status={cls.is_active ? 'active' : 'inactive'}
-                      label={cls.is_active ? 'Active' : 'Archived'}
-                    />
-                  </div>
-                  <h3 className="mt-3 text-base font-bold text-slate-900 dark:text-white">
-                    {cls.title}
-                  </h3>
-                  <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-slate-400">
-                    {cls.subject} · {cls.teacher_name || 'Assigned Teacher'}
-                  </p>
+                {hasCover ? (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-900/75 to-slate-900/40"
+                  />
+                ) : null}
 
-                  <div className="mt-4 space-y-2 text-xs text-slate-600 dark:text-slate-300">
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-3.5 w-3.5 text-slate-400" />
-                      <span>
-                        {cls.schedule_day}, {cls.schedule_time}
+                <div className="relative z-10 flex flex-1 flex-col justify-between p-5">
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                          hasCover
+                            ? 'bg-white/15 text-white ring-1 ring-inset ring-white/25 backdrop-blur-xs'
+                            : 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300'
+                        }`}
+                      >
+                        {cls.grade_batch}
                       </span>
+                      <StatusBadge
+                        status={cls.is_active ? 'active' : 'inactive'}
+                        label={cls.is_active ? 'Active' : 'Archived'}
+                      />
                     </div>
-                    <div className="flex items-center gap-2">
-                      <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                      <span>{cls.hall_name}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <BookOpen className="h-3.5 w-3.5 text-slate-400" />
-                      <span className="font-semibold text-slate-900 tabular-nums dark:text-white">
-                        {formatLKR(cls.monthly_fee_lkr)} / month
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Percent className="h-3.5 w-3.5 text-slate-400" />
-                      <span>
-                        Split: {commPct}% Institute / {100 - commPct}% Teacher
-                      </span>
+                    <h3
+                      className={`mt-3 text-base font-bold ${
+                        hasCover ? 'text-white drop-shadow-xs' : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {cls.title}
+                    </h3>
+                    <p
+                      className={`mt-0.5 text-xs font-medium ${
+                        hasCover ? 'text-slate-200' : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {cls.subject} · {cls.teacher_name || 'Assigned Teacher'}
+                    </p>
+
+                    <div
+                      className={`mt-4 space-y-2 text-xs ${
+                        hasCover ? 'text-slate-100' : 'text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <Clock
+                          className={`h-3.5 w-3.5 ${hasCover ? 'text-indigo-300' : 'text-slate-400'}`}
+                        />
+                        <span>
+                          {cls.schedule_day}, {cls.schedule_time}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <MapPin
+                          className={`h-3.5 w-3.5 ${hasCover ? 'text-indigo-300' : 'text-slate-400'}`}
+                        />
+                        <span>{cls.hall_name}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <BookOpen
+                          className={`h-3.5 w-3.5 ${hasCover ? 'text-indigo-300' : 'text-slate-400'}`}
+                        />
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            hasCover ? 'text-white' : 'text-slate-900 dark:text-white'
+                          }`}
+                        >
+                          {formatLKR(cls.monthly_fee_lkr)} / month
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Percent
+                          className={`h-3.5 w-3.5 ${hasCover ? 'text-indigo-300' : 'text-slate-400'}`}
+                        />
+                        <span>
+                          Split: {commPct}% Institute / {100 - commPct}% Teacher
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => openRosterModal(cls)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  <div
+                    className={`mt-5 flex items-center justify-between border-t pt-4 ${
+                      hasCover ? 'border-white/15' : 'border-slate-100 dark:border-slate-800'
+                    }`}
                   >
-                    <Users className="h-3.5 w-3.5" />
-                    Roster ({cls.enrolled_count})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(cls)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <Edit3 className="h-3.5 w-3.5" />
-                    Edit
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => openRosterModal(cls)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        hasCover
+                          ? 'bg-white/15 text-white ring-1 ring-inset ring-white/25 backdrop-blur-xs hover:bg-white/25'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      <Users className="h-3.5 w-3.5" />
+                      Roster ({cls.enrolled_count})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(cls)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        hasCover
+                          ? 'border-white/25 bg-slate-950/40 text-white backdrop-blur-xs hover:bg-slate-950/65'
+                          : 'border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -453,6 +582,105 @@ export default function ClassesPage() {
                     placeholder="Hall A - Sasip Colombo"
                     className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                   />
+                </div>
+              </div>
+
+              {/* Card Cover / Background Image */}
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ImageIcon className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                      Card Cover / Background Image
+                    </span>
+                  </div>
+                  {previewCoverSrc ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCoverFile(null);
+                        setCoverUrlInput('');
+                        setCoverRemoved(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Remove Image
+                    </button>
+                  ) : null}
+                </div>
+
+                {/* Live Preview Thumbnail */}
+                <div className="mb-3 overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+                  {previewCoverSrc ? (
+                    <div
+                      style={{ backgroundImage: `url("${previewCoverSrc}")` }}
+                      className="relative flex h-28 items-end bg-slate-900 bg-cover bg-center p-3 text-white"
+                    >
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-900/60 to-slate-900/20"
+                      />
+                      <div className="relative z-10 min-w-0">
+                        <p className="truncate text-xs font-bold">
+                          {form.title || 'Class Card Preview'}
+                        </p>
+                        <p className="truncate text-[11px] text-slate-200">
+                          {coverFile ? coverFile.name : 'Cover background active'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex h-20 items-center justify-center gap-2 text-xs text-slate-400">
+                      <ImageIcon className="h-4 w-4" />
+                      <span>No cover image selected</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Upload Image (PNG / JPG / WebP)
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-indigo-600 transition-colors hover:border-indigo-400 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-400 dark:hover:bg-indigo-950/30">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span className="truncate">
+                        {coverFile ? coverFile.name : 'Choose Image File'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={(e) => {
+                          const picked = e.target.files?.[0] || null;
+                          if (picked) {
+                            setCoverFile(picked);
+                            setCoverUrlInput('');
+                            setCoverRemoved(false);
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      Or Paste Image URL
+                    </label>
+                    <input
+                      type="url"
+                      value={coverUrlInput}
+                      onChange={(e) => {
+                        setCoverUrlInput(e.target.value);
+                        setCoverFile(null);
+                        setCoverRemoved(false);
+                      }}
+                      placeholder="https://images.unsplash.com/..."
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
                 </div>
               </div>
 

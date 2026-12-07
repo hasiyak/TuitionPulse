@@ -20,6 +20,9 @@ class Config:
     ]
 
     UPLOAD_FOLDER = os.getenv("UPLOAD_FOLDER", os.path.join(BASE_DIR, "uploads", "tutes"))
+    CLASS_IMAGES_FOLDER = os.getenv(
+        "CLASS_IMAGES_FOLDER", os.path.join(BASE_DIR, "uploads", "class_images")
+    )
     MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH_MB", "25")) * 1024 * 1024
 
     SMTP_HOST = os.getenv("SMTP_HOST", "")

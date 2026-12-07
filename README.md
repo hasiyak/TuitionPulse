@@ -26,6 +26,7 @@ For the full ERD and REST endpoint contract, see [docs/ARCHITECTURE.md](docs/ARC
 | :--- | :--- |
 | **Strict Role Separation (RBAC)** | **Admin** manages Teachers & Staff (`GET/POST/PATCH /api/v1/users`), assigns Teachers & commission `%` to classes, and oversees institute-wide finances (with LMS upload clutter removed). **Teacher** owns class-specific LMS tutes/videos, attendance, and payouts. **Staff** handles QR desk check-ins and fees. |
 | **Teacher & Staff Management** | Admin-only `Teachers & Staff` workspace to create, edit, filter, and activate/deactivate Teacher and Card Marker accounts. |
+| **Class Card Cover Images** | Upload PNG/JPG/WebP cover images (`POST /api/v1/classes/<id>/image`) or paste an external image URL to render class cards and Student Portal enrolled cards with gradient-overlaid backgrounds. |
 | **Institute vs. Teacher Revenue Split** | Configurable `institute_commission_pct` (default `20%`) per class with live **Total Collected (LKR)**, **Institute Share (LKR)**, and **Teacher Payouts (LKR)** analytics. |
 | **QR Attendance & Undo** | Live webcam QR scanning (`html5-qrcode`), manual `TPQR-...` / `TP-...` entry, Web Audio confirmation tones, duplicate-scan protection, and **Remove / Undo Attendance** (`DELETE /api/v1/attendance/<id>`) with confirmation. |
 | **Unpaid LKR Fee Warning** | Scanning a student immediately checks the session's `YYYY-MM` fee record and raises a prominent unpaid fee warning with a one-click **Mark Fee Paid** action. |

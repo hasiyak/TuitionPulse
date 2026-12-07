@@ -3,6 +3,20 @@ import axios from 'axios';
 export const API_BASE_URL =
   process.env.REACT_APP_API_URL || 'http://localhost:5000/api/v1';
 
+export function resolveAssetUrl(pathOrUrl) {
+  if (!pathOrUrl) return null;
+  const trimmed = String(pathOrUrl).trim();
+  if (!trimmed) return null;
+  if (/^(https?:|data:|blob:)/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/')) {
+    const origin = API_BASE_URL.replace(/\/api\/v1\/?$/, '');
+    return `${origin}${trimmed}`;
+  }
+  return trimmed;
+}
+
 const TOKEN_KEY = 'tp_token';
 const USER_KEY = 'tp_user';
 

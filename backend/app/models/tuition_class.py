@@ -16,6 +16,7 @@ class TuitionClass(db.Model):
     schedule_time = db.Column(db.String(50), nullable=False)
     hall_name = db.Column(db.String(80), nullable=False)
     institute_commission_pct = db.Column(db.Numeric(5, 2), nullable=False, default=20.00)
+    cover_image = db.Column(db.String(500), nullable=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
 
     teacher = db.relationship("User", back_populates="classes_taught")
@@ -25,6 +26,13 @@ class TuitionClass(db.Model):
     learning_materials = db.relationship(
         "LearningMaterial", back_populates="tuition_class", cascade="all, delete-orphan"
     )
+
+    def get_cover_image_url(self) -> str | None:
+        if not self.cover_image:
+            return None
+        if self.cover_image.startswith(("http://", "https://")):
+            return self.cover_image
+        return f"/api/v1/classes/{self.id}/image?v={self.cover_image}"
 
     def to_dict(self) -> dict:
         active_enrollments = sum(1 for e in self.enrollments if e.is_active)
@@ -42,6 +50,8 @@ class TuitionClass(db.Model):
             "institute_commission_pct": float(
                 self.institute_commission_pct if self.institute_commission_pct is not None else 20.0
             ),
+            "cover_image": self.cover_image,
+            "cover_image_url": self.get_cover_image_url(),
             "is_active": self.is_active,
             "enrolled_count": active_enrollments,
         }
@@ -69,6 +79,7 @@ class Enrollment(db.Model):
             "class_id": self.class_id,
             "class_title": self.tuition_class.title if self.tuition_class else None,
             "monthly_fee_lkr": float(self.tuition_class.monthly_fee_lkr) if self.tuition_class else None,
+            "cover_image_url": self.tuition_class.get_cover_image_url() if self.tuition_class else None,
             "enrolled_at": self.enrolled_at.isoformat() if self.enrolled_at else None,
             "is_active": self.is_active,
         }

@@ -24,6 +24,8 @@ frontend/.env
 backend/instance/
 backend/uploads/tutes/*
 !backend/uploads/tutes/.gitkeep
+backend/uploads/class_images/*
+!backend/uploads/class_images/.gitkeep
 
 # Production builds & logs
 frontend/build/

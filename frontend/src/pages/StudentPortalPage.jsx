@@ -12,7 +12,7 @@ import {
   Printer,
   Video,
 } from 'lucide-react';
-import api, { downloadProtectedMaterial } from '../api/client';
+import api, { downloadProtectedMaterial, resolveAssetUrl } from '../api/client';
 import ReceiptModal from '../components/ReceiptModal';
 import StatusBadge from '../components/StatusBadge';
 import {
@@ -430,20 +430,45 @@ export default function StudentPortalPage({ section = 'portal' }) {
                 Enrolled Classes
               </h3>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {enrollments.map((enr) => (
-                <div
-                  key={enr.id}
-                  className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/50"
-                >
-                  <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                    {enr.class_title}
-                  </p>
-                  <p className="mt-1 text-xs font-medium text-indigo-600 tabular-nums dark:text-indigo-400">
-                    {formatLKR(enr.monthly_fee_lkr)} / month
-                  </p>
-                </div>
-              ))}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {enrollments.map((enr) => {
+                const coverUrl = resolveAssetUrl(enr.cover_image_url);
+                const hasCover = Boolean(coverUrl);
+                return (
+                  <div
+                    key={enr.id}
+                    style={hasCover ? { backgroundImage: `url("${coverUrl}")` } : undefined}
+                    className={`relative overflow-hidden rounded-xl border p-3.5 ${
+                      hasCover
+                        ? 'min-h-[88px] border-slate-800 bg-slate-900 bg-cover bg-center text-white shadow-xs'
+                        : 'border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-800/50'
+                    }`}
+                  >
+                    {hasCover ? (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/95 via-slate-900/75 to-slate-900/45"
+                      />
+                    ) : null}
+                    <div className="relative z-10">
+                      <p
+                        className={`text-xs font-semibold ${
+                          hasCover ? 'text-white' : 'text-slate-900 dark:text-white'
+                        }`}
+                      >
+                        {enr.class_title}
+                      </p>
+                      <p
+                        className={`mt-1 text-xs font-medium tabular-nums ${
+                          hasCover ? 'text-indigo-200' : 'text-indigo-600 dark:text-indigo-400'
+                        }`}
+                      >
+                        {formatLKR(enr.monthly_fee_lkr)} / month
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
