@@ -73,13 +73,21 @@ class Enrollment(db.Model):
     tuition_class = db.relationship("TuitionClass", back_populates="enrollments")
 
     def to_dict(self) -> dict:
+        cls = self.tuition_class
         return {
             "id": self.id,
             "student_id": self.student_id,
             "class_id": self.class_id,
-            "class_title": self.tuition_class.title if self.tuition_class else None,
-            "monthly_fee_lkr": float(self.tuition_class.monthly_fee_lkr) if self.tuition_class else None,
-            "cover_image_url": self.tuition_class.get_cover_image_url() if self.tuition_class else None,
+            "class_title": cls.title if cls else None,
+            "subject": cls.subject if cls else None,
+            "grade_batch": cls.grade_batch if cls else None,
+            "teacher_name": cls.teacher.full_name if cls and cls.teacher else None,
+            "schedule_day": cls.schedule_day if cls else None,
+            "schedule_time": cls.schedule_time if cls else None,
+            "hall_name": cls.hall_name if cls else None,
+            "is_class_active": cls.is_active if cls else False,
+            "monthly_fee_lkr": float(cls.monthly_fee_lkr) if cls else None,
+            "cover_image_url": cls.get_cover_image_url() if cls else None,
             "enrolled_at": self.enrolled_at.isoformat() if self.enrolled_at else None,
             "is_active": self.is_active,
         }

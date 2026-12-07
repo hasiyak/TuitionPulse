@@ -633,3 +633,105 @@ def test_class_cover_image_upload_serve_url_and_delete(client):
     assert clear_url.status_code == 200
     assert clear_url.get_json()["class"]["cover_image"] is None
     assert clear_url.get_json()["class"]["cover_image_url"] is None
+
+
+def test_self_service_profile_password_and_student_class_list(client):
+    # Teacher updates own profile; role escalation is ignored
+    teacher_token = _login(client, "teacher@tuitionpulse.lk")["access_token"]
+    teacher_patch = client.patch(
+        "/api/v1/auth/me",
+        headers=_auth_headers(teacher_token),
+        json={
+            "full_name": "Ruwan J.",
+            "phone": "0771112222",
+            "role": "admin",
+            "is_active": False,
+        },
+    )
+    assert teacher_patch.status_code == 200, teacher_patch.get_json()
+    teacher_user = teacher_patch.get_json()["user"]
+    assert teacher_user["full_name"] == "Ruwan J."
+    assert teacher_user["phone"] == "94771112222"
+    assert teacher_user["role"] == "teacher"
+    assert teacher_user["is_active"] is True
+
+    # Student updates profile & parent details; invalid parent_phone rejected; immutable codes ignored
+    student_token = _login(client, "student1@tuitionpulse.lk")["access_token"]
+    bad_phone = client.patch(
+        "/api/v1/auth/me",
+        headers=_auth_headers(student_token),
+        json={"parent_phone": "12345"},
+    )
+    assert bad_phone.status_code == 400
+
+    student_patch = client.patch(
+        "/api/v1/auth/me",
+        headers=_auth_headers(student_token),
+        json={
+            "full_name": "Kavindu S.",
+            "school": "Royal College Colombo",
+            "al_stream": "Physical Science",
+            "batch_year": 2027,
+            "parent_name": "Saman S.",
+            "parent_phone": "0775554444",
+            "parent_email": "saman.new@example.lk",
+            "role": "admin",
+            "student_code": "TP-HACK-9999",
+            "qr_token": "TPQR-HACK-9999",
+        },
+    )
+    assert student_patch.status_code == 200, student_patch.get_json()
+    updated_stu = student_patch.get_json()["user"]
+    assert updated_stu["full_name"] == "Kavindu S."
+    assert updated_stu["role"] == "student"
+    assert updated_stu["student"]["school"] == "Royal College Colombo"
+    assert updated_stu["student"]["batch_year"] == 2027
+    assert updated_stu["student"]["parent_phone"] == "94775554444"
+    assert updated_stu["student"]["student_code"] == "TP-2026-0001"
+    assert updated_stu["student"]["qr_token"] == "TPQR-2026-0001"
+
+    # Password change validation and login with new password
+    wrong_pw = client.post(
+        "/api/v1/auth/change-password",
+        headers=_auth_headers(student_token),
+        json={"current_password": "WrongPassword", "new_password": "NewPulse@2026"},
+    )
+    assert wrong_pw.status_code == 400
+
+    short_pw = client.post(
+        "/api/v1/auth/change-password",
+        headers=_auth_headers(student_token),
+        json={"current_password": "Pulse@2026", "new_password": "123"},
+    )
+    assert short_pw.status_code == 400
+
+    ok_pw = client.post(
+        "/api/v1/auth/change-password",
+        headers=_auth_headers(student_token),
+        json={"current_password": "Pulse@2026", "new_password": "NewPulse@2026"},
+    )
+    assert ok_pw.status_code == 200
+    relogin = _login(client, "student1@tuitionpulse.lk", password="NewPulse@2026")
+    assert relogin["user"]["email"] == "student1@tuitionpulse.lk"
+
+    # Rich Enrollment metadata in /students/me/card and /classes access for student
+    card = client.get("/api/v1/students/me/card", headers=_auth_headers(student_token)).get_json()
+    assert len(card["enrollments"]) == 3
+    first_enr = card["enrollments"][0]
+    for key in (
+        "subject",
+        "grade_batch",
+        "teacher_name",
+        "schedule_day",
+        "schedule_time",
+        "hall_name",
+        "is_class_active",
+        "cover_image_url",
+    ):
+        assert key in first_enr
+    assert first_enr["teacher_name"] == "Ruwan J."
+    assert first_enr["is_class_active"] is True
+
+    browse_classes = client.get("/api/v1/classes", headers=_auth_headers(student_token))
+    assert browse_classes.status_code == 200
+    assert len(browse_classes.get_json()["classes"]) == 3
